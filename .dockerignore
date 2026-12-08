@@ -12,4 +12,7 @@ TODO.md
 Dockerfile
 docker-compose.yml
 .dockerignore
+.github/
+tests/
+scripts/
 .claude/

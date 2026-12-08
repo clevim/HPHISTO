@@ -1,10 +1,10 @@
-/* Tela Agenda / Calendário de impressão */
+/* Tela Agenda / Calendário de impressão — baixa idempotente, excluir, prazo, reimpressão e MoonKobra */
 
 const STATUS_META = {
-  queued:   { color: 'var(--ink-3)',  bg: 'var(--paper-2)',  icon: 'clock' },
+  queued:   { color: 'var(--ink-3)',  bg: 'var(--paper-2)',     icon: 'clock' },
   printing: { color: 'var(--accent)', bg: 'var(--accent-wash)', icon: 'play' },
-  done:     { color: 'var(--good)',   bg: 'var(--good-wash)', icon: 'check' },
-  failed:   { color: '#C43B3B',       bg: 'oklch(0.93 0.05 25)', icon: 'x' },
+  done:     { color: 'var(--good)',   bg: 'var(--good-wash)',   icon: 'check' },
+  failed:   { color: 'var(--danger)', bg: 'var(--danger-wash)', icon: 'x' },
 };
 const STATUS_ORDER = ['queued', 'printing', 'done', 'failed'];
 
@@ -18,34 +18,50 @@ function StatusBadge({ status, lang }) {
   );
 }
 
-function localDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function localDate(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 
 function JobModal({ store, editing, preset, onClose }) {
+  const { toast, confirm } = useToast();
   const t = store.t;
   const presetQuote = preset?.quoteId ? store.history.find(q => q.id === preset.quoteId) : null;
-  // pedido vinculado ao orçamento — usado para puxar o prazo de entrega
-  const presetOrder = presetQuote ? (store.orders || []).find(o => o.quoteId === presetQuote.id) : null;
+  const presetOrder = preset?.order || (presetQuote ? (store.orders || []).find(o => o.quoteId === presetQuote.id) : null);
+
   const blank = {
-    title: presetQuote?.name || '',
-    printerId: (presetQuote?.input?.printerId && store.printers.some(p => p.id === presetQuote.input.printerId) ? presetQuote.input.printerId : null) || preset?.printerId || store.printers[0]?.id,
-    materialId: (presetQuote?.input?.materialId && store.materials.some(m => m.id === presetQuote.input.materialId) ? presetQuote.input.materialId : null) || store.materials[0]?.id,
+    title: presetQuote?.name || (presetOrder ? (presetOrder.model?.value || presetOrder.os) : ''),
+    printerId: (presetQuote?.input?.printerId && store.printers.some(p => p.id === presetQuote.input.printerId) ? presetQuote.input.printerId : null) || preset?.printerId || store.printers[0]?.id || '',
+    materialId: (presetQuote?.input?.materialId && store.materials.some(m => m.id === presetQuote.input.materialId) ? presetQuote.input.materialId : null) || store.materials[0]?.id || '',
     date: preset?.date || localDate(new Date()),
     dueDate: preset?.dueDate || presetOrder?.deadline || '',
     hours: presetQuote?.result?.hours != null ? +Number(presetQuote.result.hours).toFixed(2) : 4,
-    qty: presetQuote?.input?.quantity || 1,
+    qty: presetQuote?.input?.quantity || presetOrder?.quantity || 1,
     weightG: presetQuote?.result?.weight != null ? +Number(presetQuote.result.weight).toFixed(1) : '',
-    status: 'queued', notes: '', deductStock: true, quoteId: preset?.quoteId || '',
+    status: 'queued',
+    notes: presetOrder ? `Pedido ${presetOrder.os}` : '',
+    deductStock: true,
+    quoteId: preset?.quoteId || '',
+    orderId: presetOrder?.id || '',
+    moonkobraFileId: presetQuote?.input?.moonkobraFileId || '',
+    moonkobraFileName: presetQuote?.input?.gcodeName || '',
   };
   const [f, setF] = useState(editing || blank);
+  const [sendingMoon, setSendingMoon] = useState(false);
   const set = (p) => setF(s => ({ ...s, ...p }));
 
-  // vincula um orçamento salvo → preenche campos; puxa prazo do pedido vinculado
+  const mkEnabled = !store.isDemo && !!(store.settings.moonkobra?.enabled && store.settings.moonkobra?.baseUrl);
+
   const linkQuote = (qid) => {
     if (!qid) { set({ quoteId: '' }); return; }
     const q = store.history.find(x => x.id === qid);
     if (!q) { set({ quoteId: '' }); return; }
     const inp = q.input || {};
-    const patch = { quoteId: qid, title: q.name || f.title };
+    const patch = {
+      quoteId: qid,
+      title: q.name || f.title,
+      moonkobraFileId: inp.moonkobraFileId || f.moonkobraFileId || '',
+      moonkobraFileName: inp.gcodeName || f.moonkobraFileName || '',
+    };
     if (inp.printerId && store.printers.some(p => p.id === inp.printerId)) patch.printerId = inp.printerId;
     if (inp.materialId && store.materials.some(m => m.id === inp.materialId)) patch.materialId = inp.materialId;
     if (inp.quantity) patch.qty = inp.quantity;
@@ -53,19 +69,104 @@ function JobModal({ store, editing, preset, onClose }) {
       if (q.result.weight != null) patch.weightG = +Number(q.result.weight).toFixed(1);
       if (q.result.hours != null) patch.hours = +Number(q.result.hours).toFixed(2);
     }
-    // puxa prazo do pedido do balcão associado ao orçamento
     const linkedOrder = (store.orders || []).find(o => o.quoteId === qid);
-    if (linkedOrder?.deadline) patch.dueDate = linkedOrder.deadline;
+    if (linkedOrder) {
+      patch.orderId = linkedOrder.id;
+      if (linkedOrder.deadline) patch.dueDate = linkedOrder.deadline;
+    }
     set(patch);
   };
 
-  const save = () => { if (editing) store.updateJob(editing.id, f); else store.addJob(f); onClose(); };
+  const save = () => {
+    if (!(f.title || '').trim()) return;
+    const clean = {
+      ...f,
+      title: f.title.trim(),
+      hours: Math.max(0.1, Number(f.hours) || 1),
+      qty: Math.max(1, Math.round(Number(f.qty) || 1)),
+      weightG: f.weightG !== '' && f.weightG != null ? Math.max(0, Number(f.weightG) || 0) : '',
+    };
+    if (editing) store.updateJob(editing.id, clean);
+    else store.addJob(clean);
+    onClose();
+  };
+
+  const remove = async () => {
+    if (!editing) return;
+    const ok = await confirm({ title: t('remove'), message: t('confirm_del'), danger: true });
+    if (!ok) return;
+    store.removeJob(editing.id);
+    onClose();
+  };
+
+  const reprint = () => {
+    if (!editing) return;
+    store.addJob({
+      ...f,
+      id: undefined,
+      status: 'queued',
+      stockDeducted: false,
+      doneAt: null,
+      date: localDate(new Date()),
+      title: f.title.includes('(reimp.)') ? f.title : `${f.title} (reimp.)`,
+    });
+    toast.ok('Reimpressão agendada para hoje!');
+    onClose();
+  };
+
+  const sendToMoon = async () => {
+    if (!f.moonkobraFileId) return;
+    setSendingMoon(true);
+    try {
+      let targetJobId = editing?.id;
+      const clean = {
+        ...f,
+        title: (f.title || 'Impressão MoonKobra').trim(),
+        hours: Math.max(0.1, Number(f.hours) || 1),
+        qty: Math.max(1, Math.round(Number(f.qty) || 1)),
+        weightG: f.weightG !== '' && f.weightG != null ? Math.max(0, Number(f.weightG) || 0) : '',
+      };
+      if (!targetJobId) {
+        targetJobId = store.addJob({ ...clean, status: 'printing' });
+      }
+      const r = await fetch('/api/moonkobra/print', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_id: f.moonkobraFileId, printerId: f.printerId, jobId: targetJobId }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Falha ao iniciar impressão');
+      store.updateJob(targetJobId, {
+        ...(editing ? clean : {}),
+        status: 'printing',
+        moonkobraFileId: f.moonkobraFileId,
+        ...(d.filename ? { moonkobraFileName: d.filename } : {}),
+      });
+      toast.ok('Impressão iniciada no MoonKobra!');
+      onClose();
+    } catch (err) {
+      if (!editing && targetJobId) store.removeJob(targetJobId);
+      toast.err(err.message);
+    } finally {
+      setSendingMoon(false);
+    }
+  };
+
   return (
     <Modal title={editing ? t('edit') : t('add_job')} onClose={onClose}
-      footer={<><Button variant="subtle" onClick={onClose}>{t('cancel')}</Button>
-        <Button variant="primary" icon="check" onClick={save} disabled={!f.title}>{t('save')}</Button></>}>
+      footer={<>
+        {editing && <Button variant="danger" icon="trash" onClick={remove}>{t('remove')}</Button>}
+        {editing && f.status === 'failed' && <Button variant="ghost" icon="refresh" onClick={reprint}>Reimprimir</Button>}
+        {mkEnabled && f.moonkobraFileId && (
+          <Button variant="ghost" icon="play" disabled={sendingMoon} onClick={sendToMoon}>
+            {sendingMoon ? '...' : t('moonkobra_print')}
+          </Button>
+        )}
+        <span style={{ flex: 1 }} />
+        <Button variant="subtle" onClick={onClose}>{t('cancel')}</Button>
+        <Button variant="primary" icon="check" onClick={save} disabled={!(f.title || '').trim()}>{t('save')}</Button>
+      </>}>
 
-      {/* vincular peça calculada */}
       <Field label={t('link_part')} hint={store.history.length ? null : t('no_quotes_hint')}>
         <Select value={f.quoteId || ''} onChange={linkQuote}>
           <option value="">{t('link_manual')}</option>
@@ -76,7 +177,7 @@ function JobModal({ store, editing, preset, onClose }) {
       </Field>
       {f.quoteId && (() => {
         const q = store.history.find(x => x.id === f.quoteId);
-        return q ? <div className="quote-link-chip"><Icon name="doc" /><span>{t('from_quote')}: <b>{q.name}</b> · {store.money(q.result?.unitPrice || 0)}/un</span><button onClick={() => linkQuote('')} title={t('link_manual')}><Icon name="x" /></button></div> : null;
+        return q ? <div className="quote-link-chip"><Icon name="doc" /><span>{t('from_quote')}: <b>{q.name}</b> · {store.money(q.result?.unitPrice || 0)}/un</span><button type="button" onClick={() => linkQuote('')} title={t('link_manual')}><Icon name="x" /></button></div> : null;
       })()}
 
       <Field label={t('job_title')}><TextInput value={f.title} onChange={v => set({ title: v })} placeholder="Ex: 12 chaveiros — cliente João" /></Field>
@@ -97,77 +198,81 @@ function JobModal({ store, editing, preset, onClose }) {
         <Field label="Entrega (prazo)" hint="Prazo do pedido do cliente">
           <div className="control"><input type="date" value={f.dueDate || ''} onChange={e => set({ dueDate: e.target.value })} /></div>
         </Field>
-        <Field label={t('est_hours')}><NumberInput value={f.hours} step={0.5} onChange={v => set({ hours: v })} affix={t('hours')} /></Field>
+        <Field label={t('est_hours')} hint="por unidade"><NumberInput value={f.hours} min={0.1} step={0.5} onChange={v => set({ hours: v })} affix={t('hours')} /></Field>
         <Field label={t('quantity')}><NumberInput value={f.qty} step={1} min={1} onChange={v => set({ qty: v })} affix="un" /></Field>
-        <Field label={t('weight') + ' (' + t('stock').toLowerCase() + ')'}><NumberInput value={f.weightG} step={1} onChange={v => set({ weightG: v })} affix="g" /></Field>
+        <Field label={t('weight') + ' (' + t('stock').toLowerCase() + ')'}><NumberInput value={f.weightG} min={0} step={1} onChange={v => set({ weightG: v })} affix="g" /></Field>
       </div>
       <Field label={t('status')}>
         <Segmented value={f.status} onChange={v => set({ status: v })} options={STATUS_ORDER.map(s => ({ value: s, label: t('st_' + s) }))} />
       </Field>
-      <Switch on={f.deductStock} onChange={v => set({ deductStock: v })} label={t('deduct_stock')} />
+      <Switch on={f.deductStock} onChange={v => set({ deductStock: v })} label={t('deduct_stock') + (editing?.stockDeducted ? ' (já baixado)' : '')} />
       <Field label={t('notes')}>
-        <div className="control"><input value={f.notes} onChange={e => set({ notes: e.target.value })} /></div>
+        <div className="control"><input value={f.notes || ''} onChange={e => set({ notes: e.target.value })} /></div>
       </Field>
     </Modal>
   );
 }
 
-function JobRow({ store, job, onEdit }) {
-  const t = store.t;
-  const mat = store.materials.find(m => m.id === job.materialId);
-  const prn = store.printers.find(p => p.id === job.printerId);
-  const meta = STATUS_META[job.status] || STATUS_META.queued;
-
-  const complete = () => {
-    store.updateJob(job.id, { status: 'done' });
-    if (job.deductStock && job.weightG && mat) store.consumeMaterial(mat.id, Number(job.weightG) * (job.qty || 1));
-  };
-  return (
-    <div className="row-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-      <div className="flex" style={{ gap: 12 }}>
-        <div className="swatch" style={{ width: 34, height: 34, background: mat?.color || 'var(--paper-2)' }}><Icon name="cube" style={{ color: '#fff', opacity: .9, width: 17, height: 17 }} /></div>
-        <div className="rc-main">
-          <div className="rc-title" style={{ fontSize: 14 }}>{job.title}</div>
-          <div className="rc-meta" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{prn?.name} · {mat?.name} · {job.hours}h{job.qty > 1 ? ` · ×${job.qty}` : ''}{job.weightG ? ` · ${(job.weightG * (job.qty || 1)).toFixed(0)}g` : ''}</div>
-        </div>
-        <StatusBadge status={job.status} lang={store.settings.lang} />
-      </div>
-      <div className="flex" style={{ gap: 4, justifyContent: 'flex-end' }}>
-        {job.status !== 'done' && <Button variant="ghost" size="sm" icon="check" onClick={complete}>{t('mark_done')}</Button>}
-        <Button variant="subtle" className="btn btn-subtle btn-icon" onClick={() => onEdit(job)}><Icon name="edit" /></Button>
-        <Button variant="danger" className="btn btn-danger btn-icon" onClick={() => { if (confirm(t('confirm_del'))) store.removeJob(job.id); }}><Icon name="trash" /></Button>
-      </div>
-    </div>
-  );
-}
-
-function ScheduleScreen({ newJobQuoteId }) {
+function ScheduleScreen({ newJobQuoteId, newJobOrder, onClearPreset, onNavigate }) {
   const store = useStore();
   const t = store.t;
   const [start, setStart] = useState(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; });
   const [modal, setModal] = useState(null);
   const [preset, setPreset] = useState(null);
+  const [moonLive, setMoonLive] = useState(null);
+  const [showCam, setShowCam] = useState(false);
+
   const WIN = 7;
-  const CAP = 24; // horas/dia por impressora
   const lang = store.settings.lang;
   const todayStr = localDate(new Date());
 
-  // abre o modal de novo trabalho já vinculado a um orçamento (vindo do Histórico)
   useEffect(() => {
-    if (newJobQuoteId && store.history.some(q => q.id === newJobQuoteId)) {
-      setPreset({ date: todayStr, quoteId: newJobQuoteId });
+    if ((newJobQuoteId && store.history.some(q => q.id === newJobQuoteId)) || newJobOrder) {
+      setPreset({ date: todayStr, quoteId: newJobQuoteId, order: newJobOrder });
       setModal('new');
+      onClearPreset && onClearPreset();
     }
-  }, [newJobQuoteId]);
+  }, [newJobQuoteId, newJobOrder]);
+
+  const mkEnabled = !store.isDemo && !!(store.settings.moonkobra?.enabled && store.settings.moonkobra?.baseUrl);
+  const mkPrinterId = (store.printers.find(p => p.moonkobraUrl) || store.printers[0])?.id || '';
+
+  useEffect(() => {
+    if (!mkEnabled) {
+      setMoonLive(null);
+      return;
+    }
+    let alive = true;
+    const pull = () => {
+      const qs = mkPrinterId ? `?printerId=${encodeURIComponent(mkPrinterId)}` : '';
+      fetch('/api/moonkobra/status' + qs)
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => { if (alive && d && d.configured) setMoonLive(d); })
+        .catch(() => {});
+    };
+    pull();
+    const iv = setInterval(pull, 15000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [mkEnabled, mkPrinterId]);
 
   const days = [];
   for (let i = 0; i < WIN; i++) { const d = new Date(start); d.setDate(start.getDate() + i); days.push(localDate(d)); }
 
-  // index trabalhos por impressora+dia
   const cell = {};
-  store.schedule.forEach(j => { const k = j.printerId + '|' + j.date; (cell[k] = cell[k] || []).push(j); });
+  const orphanedJobs = [];
+  const printerIdSet = new Set(store.printers.map(p => p.id));
+  store.schedule.forEach(j => {
+    if (!printerIdSet.has(j.printerId)) {
+      orphanedJobs.push(j);
+      return;
+    }
+    const k = j.printerId + '|' + j.date;
+    (cell[k] = cell[k] || []).push(j);
+  });
+
   const cellJobs = (pid, ds) => cell[pid + '|' + ds] || [];
-  const cellHours = (pid, ds) => cellJobs(pid, ds).reduce((a, j) => a + (Number(j.hours) || 0), 0);
+  const jobTotalHours = (j) => (Number(j.hours) || 0) * Math.max(1, Number(j.qty) || 1);
+  const cellHours = (pid, ds) => cellJobs(pid, ds).reduce((a, j) => a + jobTotalHours(j), 0);
 
   const counts = STATUS_ORDER.map(s => ({ s, n: store.schedule.filter(j => j.status === s).length }));
   const shift = (n) => { const d = new Date(start); d.setDate(start.getDate() + n); setStart(d); };
@@ -180,11 +285,60 @@ function ScheduleScreen({ newJobQuoteId }) {
   };
 
   if (store.printers.length === 0) {
-    return <div className="page"><div className="empty"><Icon name="printer" /><p style={{ fontWeight: 600, color: 'var(--ink)' }}>{t('no_printer')}</p></div></div>;
+    return (
+      <div className="page">
+        <div className="empty">
+          <Icon name="printer" />
+          <p style={{ fontWeight: 600, color: 'var(--ink)' }}>{t('no_printer')}</p>
+          {onNavigate && (
+            <Button variant="primary" icon="plus" style={{ marginTop: 12 }} onClick={() => onNavigate('printers')}>
+              {t('add_printer')}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
     <div className="page" style={{ maxWidth: 1180 }}>
+      {moonLive && (
+        <div className="card card-pad flex between flex-wrap" style={{ marginBottom: 14, gap: 12 }}>
+          <div className="flex" style={{ gap: 10, alignItems: 'center' }}>
+            <span className={'dp-live ' + (moonLive.online ? 'on' : 'off')} />
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>
+                MoonKobra · {moonLive.online
+                  ? (moonLive.state?.printerConnected === false ? 'Impressora desconectada' : (moonLive.state?.print_status || moonLive.state?.print_state || moonLive.state?.state || 'Online'))
+                  : 'Offline'}
+              </div>
+              {moonLive.online && moonLive.state && (
+                <div className="mono muted" style={{ fontSize: 11 }}>
+                  {moonLive.state.filename ? `${moonLive.state.filename} · ` : ''}
+                  {(() => {
+                    const p = moonLive.state.progressPct ?? moonLive.state.progress;
+                    if (p == null) return '';
+                    const pct = Number(p) <= 1 && Number(p) > 0 ? Math.round(Number(p) * 100) : Math.round(Number(p));
+                    return `${pct}% · `;
+                  })()}
+                  Bico {Math.round(moonLive.state.nozzle_temp || 0)}°C · Mesa {Math.round(moonLive.state.bed_temp || 0)}°C
+                </div>
+              )}
+            </div>
+          </div>
+          {moonLive.online && (
+            <Button variant="subtle" size="sm" icon="camera" onClick={() => setShowCam(c => !c)}>
+              {showCam ? 'Ocultar câmera' : 'Câmera'}
+            </Button>
+          )}
+          {showCam && moonLive.online && (
+            <div style={{ width: '100%' }}>
+              <img src={'/api/moonkobra/camera/snapshot?ts=' + Math.floor(Date.now() / 5000)} alt="Câmera MoonKobra" style={{ maxHeight: 240, borderRadius: 4, border: '1px solid var(--line)' }} />
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex between flex-wrap" style={{ marginBottom: 16, gap: 12 }}>
         <div className="flex" style={{ gap: 10, flexWrap: 'wrap' }}>
           {counts.map(c => (
@@ -196,15 +350,14 @@ function ScheduleScreen({ newJobQuoteId }) {
         </div>
         <div className="flex" style={{ gap: 6 }}>
           <span className="farm-range mono">{rangeLabel()}</span>
-          <Button variant="ghost" className="btn btn-ghost btn-icon" onClick={() => shift(-7)}><Icon name="chevL" /></Button>
+          <Button variant="ghost" className="btn btn-ghost btn-icon" onClick={() => shift(-7)} aria-label="Semana anterior"><Icon name="chevL" /></Button>
           <Button variant="ghost" size="sm" onClick={() => { const d = new Date(); d.setHours(0, 0, 0, 0); setStart(d); }}>{t('today')}</Button>
-          <Button variant="ghost" className="btn btn-ghost btn-icon" onClick={() => shift(7)}><Icon name="chevR" /></Button>
+          <Button variant="ghost" className="btn btn-ghost btn-icon" onClick={() => shift(7)} aria-label="Próxima semana"><Icon name="chevR" /></Button>
         </div>
       </div>
 
       <div className="farm">
         <div className="farm-grid" style={{ '--days': WIN }}>
-          {/* canto + cabeçalho de dias */}
           <div className="farm-corner">
             <Icon name="layers" />
             <span>{t('farm_lanes')}</span>
@@ -220,10 +373,10 @@ function ScheduleScreen({ newJobQuoteId }) {
             );
           })}
 
-          {/* pistas das impressoras */}
           {store.printers.map(p => {
+            const dayCap = Math.max(1, Math.min(24, Number(p.hoursPerDay) || 24));
             const load = days.reduce((s, ds) => s + cellHours(p.id, ds), 0);
-            const cap = WIN * CAP;
+            const cap = WIN * dayCap;
             const active = store.schedule.some(j => j.printerId === p.id && j.status === 'printing');
             return (
               <React.Fragment key={p.id}>
@@ -240,7 +393,7 @@ function ScheduleScreen({ newJobQuoteId }) {
                 {days.map(ds => {
                   const jobs = cellJobs(p.id, ds);
                   const used = cellHours(p.id, ds);
-                  const over = used > CAP;
+                  const over = used > dayCap;
                   const isToday = ds === todayStr;
                   return (
                     <div className={'farm-cell' + (isToday ? ' today' : '') + (jobs.length ? '' : ' is-empty')}
@@ -248,23 +401,31 @@ function ScheduleScreen({ newJobQuoteId }) {
                       {jobs.map(j => {
                         const mat = store.materials.find(m => m.id === j.materialId);
                         const meta = STATUS_META[j.status] || STATUS_META.queued;
+                        const late = j.dueDate && j.date && j.date > j.dueDate && j.status !== 'done';
                         return (
-                          <button key={j.id} className={'farm-job s-' + j.status} style={{ '--pc': meta.color }}
+                          <button type="button" key={j.id} className={'farm-job s-' + j.status} style={{ '--pc': meta.color }}
                             onClick={(e) => { e.stopPropagation(); setModal(j); }} title={j.title}>
                             <span className="fj-bar" />
                             <span className="fj-body">
-                              <span className="fj-title">{j.title}{j.quoteId && store.history.some(q => q.id === j.quoteId) && <Icon name="doc" className="fj-quote" />}</span>
-                              <span className="fj-meta">{j.hours}h{j.qty > 1 ? ' ·×' + j.qty : ''}{mat ? ' · ' + mat.name.split(' ')[0] : ''}</span>
+                              <span className="fj-title">
+                                {j.title}
+                                {j.quoteId && store.history.some(q => q.id === j.quoteId) && <Icon name="doc" className="fj-quote" />}
+                              </span>
+                              <span className="fj-meta">
+                                {jobTotalHours(j).toFixed(1)}h{j.qty > 1 ? ' ·×' + j.qty : ''}
+                                {mat ? ' · ' + mat.name.split(' ')[0] : ''}
+                                {j.dueDate ? (late ? ' · ATRASADO' : ' · até ' + j.dueDate.slice(8) + '/' + j.dueDate.slice(5, 7)) : ''}
+                              </span>
                             </span>
                             <span className="fj-dot" style={{ background: meta.color }} />
                           </button>
                         );
                       })}
                       {jobs.length > 0 ? (
-                        <span className={'fc-cap' + (over ? ' over' : '')} title={used.toFixed(1) + 'h / ' + CAP + 'h'}>
-                          <span style={{ width: Math.min(100, used / CAP * 100) + '%' }} />
+                        <span className={'fc-cap' + (over ? ' over' : '')} title={used.toFixed(1) + 'h / ' + dayCap + 'h'}>
+                          <span style={{ width: Math.min(100, used / dayCap * 100) + '%' }} />
                           {over && <em>{t('overbook')}</em>}
-                          <button className="fc-more" onClick={(e) => { e.stopPropagation(); openNew(ds, p.id); }}><Icon name="plus" /></button>
+                          <button type="button" className="fc-more" onClick={(e) => { e.stopPropagation(); openNew(ds, p.id); }} aria-label={t('add_job')}><Icon name="plus" /></button>
                         </span>
                       ) : (
                         <span className="fc-add"><Icon name="plus" /></span>
@@ -278,6 +439,19 @@ function ScheduleScreen({ newJobQuoteId }) {
         </div>
         <div className="farm-hint mono">{t('sched_hint')}</div>
       </div>
+
+      {orphanedJobs.length > 0 && (
+        <div className="card card-pad stack" style={{ marginTop: 14, gap: 8 }}>
+          <div className="card-title-mono">Trabalhos sem impressora vinculada ({orphanedJobs.length})</div>
+          <div className="flex flex-wrap" style={{ gap: 8 }}>
+            {orphanedJobs.map(j => (
+              <Button key={j.id} variant="ghost" size="sm" onClick={() => setModal(j)}>
+                {j.title} ({j.date})
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {modal && <JobModal store={store} editing={modal === 'new' ? null : modal} preset={modal === 'new' ? preset : null} onClose={() => setModal(null)} />}
     </div>

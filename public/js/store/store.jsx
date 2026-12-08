@@ -1,20 +1,67 @@
-/* Store — estado global persistido em localStorage + SQLite (via /api/state) */
-const { useState, useEffect, useCallback, useRef, createContext, useContext } = React;
+/* Store — estado global persistido em localStorage + SQLite (via /api/state e /api/orders) */
+const { useState, useEffect, useCallback, useRef, useMemo, createContext, useContext } = React;
 
 const STORE_KEY = 'calc3d_v1';
-const API       = '/api/state';
-const IS_DEMO   = new URLSearchParams(location.search).get('demo') === '1';
+const API = '/api/state';
+const IS_DEMO = new URLSearchParams(location.search).get('demo') === '1';
+
+function normMaterial(m) {
+  const src = m || {};
+  const spoolWeight = (src.spoolWeight != null && src.spoolWeight !== '' && Number(src.spoolWeight) > 0)
+    ? Number(src.spoolWeight) : 1000;
+  const spools = (src.spools != null && src.spools !== '' && Number.isFinite(Number(src.spools)))
+    ? Math.max(0, Number(src.spools)) : 1;
+  const remainingG = (src.remainingG !== '' && src.remainingG != null && Number.isFinite(Number(src.remainingG)))
+    ? Math.max(0, Number(src.remainingG)) : spoolWeight * spools;
+  const color = src.color || src.colorHex || '#E8A33B';
+  return {
+    brand: '', colorName: '', notes: '', lowStockG: 200,
+    ...src,
+    color,
+    spoolWeight,
+    spools,
+    remainingG,
+  };
+}
+
+function normPrinter(p) {
+  const src = p || {};
+  return {
+    paybackMonths: 24, hoursPerDay: 8, daysPerMonth: 22,
+    maintenancePct: 10, failurePct: 15, lifespanYears: 3, dutyCycle: 0.65,
+    ...src,
+  };
+}
 
 function parseState(p) {
-  if (!p) return null;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const rawSettings = (p.settings && typeof p.settings === 'object' && !Array.isArray(p.settings)) ? p.settings : {};
   return {
-    printers: (p.printers || APP_DATA.PRINTERS).map(normPrinter),
-    materials: (p.materials || APP_DATA.MATERIALS).map(normMaterial),
-    history:  p.history  || [],
-    schedule: p.schedule || [],
-    catalog:  p.catalog  || [],
-    clients:  p.clients  || [],
-    settings: { ...APP_DATA.SETTINGS, ...(p.settings || {}) },
+    printers: (Array.isArray(p.printers) ? p.printers : APP_DATA.PRINTERS).map(normPrinter),
+    materials: (Array.isArray(p.materials) ? p.materials : APP_DATA.MATERIALS).map(normMaterial),
+    history: Array.isArray(p.history) ? p.history : [],
+    schedule: Array.isArray(p.schedule) ? p.schedule.map(j => ({
+      ...j,
+      title: j.title || j.name || '',
+      hours: j.hours != null ? Number(j.hours) : 1,
+    })) : [],
+    catalog: Array.isArray(p.catalog) ? p.catalog : [],
+    clients: Array.isArray(p.clients) ? p.clients : [],
+    expenses: Array.isArray(p.expenses) ? p.expenses : [],
+    settings: {
+      ...APP_DATA.SETTINGS,
+      ...rawSettings,
+      moonkobra: { ...APP_DATA.SETTINGS.moonkobra, ...(rawSettings.moonkobra || {}) },
+    },
+  };
+}
+
+function makeDefault() {
+  return {
+    printers: APP_DATA.PRINTERS,
+    materials: APP_DATA.MATERIALS,
+    history: [], schedule: [], catalog: [], clients: [], expenses: [],
+    settings: { ...APP_DATA.SETTINGS },
   };
 }
 
@@ -22,227 +69,569 @@ function loadState() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) return parseState(JSON.parse(raw)) || makeDefault();
-  } catch (e) { /* ignore */ }
+  } catch { /* ignore */ }
   return makeDefault();
-}
-
-function makeDefault() {
-  return {
-    printers: APP_DATA.PRINTERS,
-    materials: APP_DATA.MATERIALS,
-    history: [], schedule: [], catalog: [], clients: [],
-    settings: { ...APP_DATA.SETTINGS },
-  };
-}
-
-// backfill de campos novos em dados já salvos
-function normMaterial(m) {
-  const spoolWeight = m.spoolWeight != null ? m.spoolWeight : 1000;
-  const spools = m.spools != null ? m.spools : 1;
-  return {
-    brand: '', colorName: '', notes: '', lowStockG: 200,
-    spoolWeight, spools,
-    remainingG: m.remainingG != null ? m.remainingG : spoolWeight * spools,
-    ...m,
-  };
-}
-function normPrinter(p) {
-  return { paybackMonths: 24, hoursPerDay: 8, daysPerMonth: 30, maintenancePct: 10, failurePct: 15, lifespanYears: 3, ...p };
 }
 
 const StoreCtx = createContext(null);
 
 function StoreProvider({ children }) {
-  const [state, setState] = useState(() => {
-    const base = IS_DEMO ? parseState(APP_DATA.DEMO_DATA) : loadState();
-    return { ...base, orders: IS_DEMO ? (APP_DATA.DEMO_DATA.orders || []) : [] };
-  });
+  const toastApi = typeof useToast === 'function' ? useToast() : null;
+  const toast = toastApi ? toastApi.toast : null;
+
+  const [state, setState] = useState(() => IS_DEMO ? (parseState(APP_DATA.DEMO_DATA) || makeDefault()) : loadState());
+  const [orders, setOrders] = useState(() => IS_DEMO ? (APP_DATA.DEMO_DATA.orders || []) : []);
+  const [loading, setLoading] = useState(!IS_DEMO);
   const synced = useRef(false);
+  const dirtySinceHydrate = useRef(false);
+  const pendingSaveRef = useRef(false);
+  const skipNextSaveRef = useRef(false);
+  const forceQuoteStatusRef = useRef(false);
+  const deletedClientIds = useRef([]);
+  const saveTimer = useRef(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
-  // carrega estado do servidor + pedidos do balcão
-  useEffect(() => {
+  const fetchOrders = useCallback(() => {
     if (IS_DEMO) return;
-    fetch(API)
-      .then(r => r.ok ? r.json() : null)
-      .then(remote => { const s = parseState(remote); if (s) setState(prev => ({ ...prev, ...s })); })
-      .catch(() => {})
-      .finally(() => { synced.current = true; });
-    fetchOrders();
-  }, []);
-
-  // sincroniza pedidos ao voltar para a aba
-  useEffect(() => {
-    if (IS_DEMO) return;
-    const onFocus = () => fetchOrders();
-    const onVis   = () => { if (!document.hidden) fetchOrders(); };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVis);
-    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onVis); };
-  }, []);
-
-  function fetchOrders() {
     fetch('/api/orders')
-      .then(r => r.ok ? r.json() : [])
-      .then(orders => setState(s => ({ ...s, orders })))
+      .then(r => (r.ok ? r.json() : null))
+      .then(list => {
+        if (!Array.isArray(list)) return;
+        setOrders(list);
+        // Se algum pedido veio com um novo cliente criado no servidor que ainda não está local, puxa /api/clients
+        const knownIds = new Set((stateRef.current.clients || []).map(c => c.id));
+        const hasUnknownClient = list.some(o => o.clientId && !knownIds.has(o.clientId));
+        if (hasUnknownClient) {
+          fetch('/api/clients')
+            .then(cr => (cr.ok ? cr.json() : null))
+            .then(remoteClients => {
+              if (!Array.isArray(remoteClients)) return;
+              setState(s => {
+                const curIds = new Set((s.clients || []).map(c => c.id));
+                const missing = remoteClients.filter(c => c && c.id && !curIds.has(c.id));
+                if (missing.length === 0) return s;
+                return { ...s, clients: [...missing, ...(s.clients || [])] };
+              });
+            })
+            .catch(() => {});
+        }
+      })
       .catch(() => {});
-  }
+  }, []);
 
-  // persiste estado principal (sem orders — essas têm própria API)
-  useEffect(() => {
-    if (IS_DEMO) return;
-    const { orders, ...rest } = state;
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(rest)); } catch (e) {}
-    if (!synced.current) return;
-    fetch(API, {
+  const hydrateState = useCallback(() => {
+    if (IS_DEMO || pendingSaveRef.current || saveTimer.current) return;
+    fetch(API)
+      .then(r => (r.ok ? r.json() : null))
+      .then(remote => {
+        if (!remote || pendingSaveRef.current) return;
+        const parsed = parseState(remote);
+        if (parsed) {
+          skipNextSaveRef.current = true;
+          setState(parsed);
+          synced.current = true;
+          dirtySinceHydrate.current = false;
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const flushSave = useCallback((keepalive = false) => {
+    if (IS_DEMO || !synced.current || !pendingSaveRef.current) return;
+    pendingSaveRef.current = false;
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const delBatch = deletedClientIds.current.splice(0);
+    const payload = { ...stateRef.current };
+    if (delBatch.length > 0) payload._deletedClientIds = delBatch;
+    if (forceQuoteStatusRef.current) {
+      payload._forceQuoteStatus = true;
+      forceQuoteStatusRef.current = false;
+    }
+    return fetch(API, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(rest),
-    }).catch(() => {});
-  }, [state]);
+      body: JSON.stringify(payload),
+      keepalive,
+    })
+      .then(r => {
+        if (!r.ok && delBatch.length > 0) deletedClientIds.current.push(...delBatch);
+        if (r.status === 401 && toast) toast.err('Sessão expirada — faça login novamente.');
+        else if (!r.ok && toast) toast.err('Erro ao salvar alterações no servidor.');
+      })
+      .catch(() => {
+        if (delBatch.length > 0) deletedClientIds.current.push(...delBatch);
+        if (!keepalive && toast) toast.err('Sem conexão ao salvar estado.');
+      });
+  }, [toast]);
 
-  const api = {
+  // Hidrata estado do servidor apenas se GET /api/state for bem-sucedido
+  useEffect(() => {
+    if (IS_DEMO) return;
+    let alive = true;
+    fetch(API)
+      .then(r => (r.ok ? r.json() : null))
+      .then(remote => {
+        if (!alive || !remote) return;
+        const parsed = parseState(remote);
+        if (parsed) {
+          skipNextSaveRef.current = true;
+          setState(parsed);
+          synced.current = true;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    fetchOrders();
+    return () => { alive = false; };
+  }, [fetchOrders]);
+
+  // Sincroniza pedidos e estado ao voltar para a aba e evita eco entre abas
+  useEffect(() => {
+    if (IS_DEMO) return;
+    const onFocus = () => { fetchOrders(); hydrateState(); };
+    const onVis = () => { if (!document.hidden) { fetchOrders(); hydrateState(); } };
+    const onPageHide = () => { if (pendingSaveRef.current) flushSave(true); };
+    const onStorage = (e) => {
+      if (e.key === STORE_KEY && e.newValue) {
+        try {
+          const parsed = parseState(JSON.parse(e.newValue));
+          if (parsed) {
+            skipNextSaveRef.current = true;
+            setState(parsed);
+          }
+        } catch { /* ignore */ }
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [fetchOrders, hydrateState, flushSave]);
+
+  // Atualiza lang no <html> quando idioma muda
+  useEffect(() => {
+    document.documentElement.lang = state.settings.lang === 'en' ? 'en' : 'pt-BR';
+  }, [state.settings.lang]);
+
+  // Persiste estado principal (sem orders) com debounce de 450ms
+  useEffect(() => {
+    if (IS_DEMO) return;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+    if (!synced.current) return;
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+    dirtySinceHydrate.current = true;
+    pendingSaveRef.current = true;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      flushSave(false);
+    }, 450);
+    return () => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+    };
+  }, [state, flushSave]);
+
+  const patchOrderServer = useCallback((id, patch, prevOrder) => {
+    if (IS_DEMO) return;
+    fetch(`/api/orders/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+      .then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(res => {
+        if (res && res.order) {
+          setOrders(arr => arr.map(o => o.id === id ? res.order : o));
+        }
+      })
+      .catch(() => {
+        if (prevOrder) setOrders(arr => arr.map(o => o.id === id ? prevOrder : o));
+        if (toast) toast.err('Falha ao atualizar pedido no servidor.');
+      });
+  }, [toast]);
+
+  const api = useMemo(() => ({
     ...state,
+    orders,
+    loading,
     isDemo: IS_DEMO,
-    t: (key) => I18N.t(state.settings.lang, key),
+    refreshOrders: fetchOrders,
+    t: (key, params) => I18N.t(state.settings.lang, key, params),
     money: (v) => I18N.money(v, state.settings),
     curSymbol: () => I18N.curSymbol(state.settings),
 
     updateSettings: (patch) => setState(s => ({ ...s, settings: { ...s.settings, ...patch } })),
 
-    addNfcFormat: (f) => setState(s => ({ ...s, settings: { ...s.settings, nfcFormats: [...(s.settings.nfcFormats || []), { ...f, id: 'fmt_' + Math.random().toString(36).slice(2, 8) }] } })),
-    updateNfcFormat: (id, patch) => setState(s => ({ ...s, settings: { ...s.settings, nfcFormats: (s.settings.nfcFormats || []).map(f => f.id === id ? { ...f, ...patch } : f) } })),
-    removeNfcFormat: (id) => setState(s => ({ ...s, settings: { ...s.settings, nfcFormats: (s.settings.nfcFormats || []).filter(f => f.id !== id), nfcFormat: s.settings.nfcFormat === id ? 'ace' : s.settings.nfcFormat } })),
+    addNfcFormat: (f) => setState(s => ({
+      ...s,
+      settings: { ...s.settings, nfcFormats: [...(s.settings.nfcFormats || []), { ...f, id: APP_DATA.uid('fmt_') }] },
+    })),
+    updateNfcFormat: (id, patch) => setState(s => ({
+      ...s,
+      settings: { ...s.settings, nfcFormats: (s.settings.nfcFormats || []).map(f => f.id === id ? { ...f, ...patch } : f) },
+    })),
+    removeNfcFormat: (id) => setState(s => ({
+      ...s,
+      settings: {
+        ...s.settings,
+        nfcFormats: (s.settings.nfcFormats || []).filter(f => f.id !== id),
+        nfcFormat: s.settings.nfcFormat === id ? 'ace' : s.settings.nfcFormat,
+      },
+    })),
 
-    addPrinter: (p) => setState(s => ({ ...s, printers: [...s.printers, { ...p, id: APP_DATA.uid('prn_') }] })),
-    updatePrinter: (id, patch) => setState(s => ({ ...s, printers: s.printers.map(p => p.id === id ? { ...p, ...patch } : p) })),
+    addPrinter: (p) => setState(s => ({ ...s, printers: [...s.printers, normPrinter({ ...p, id: APP_DATA.uid('prn_') })] })),
+    updatePrinter: (id, patch) => setState(s => ({ ...s, printers: s.printers.map(p => p.id === id ? normPrinter({ ...p, ...patch }) : p) })),
     removePrinter: (id) => setState(s => ({ ...s, printers: s.printers.filter(p => p.id !== id) })),
     duplicatePrinter: (id) => setState(s => {
-      const o = s.printers.find(p => p.id === id); if (!o) return s;
-      return { ...s, printers: [...s.printers, { ...o, id: APP_DATA.uid('prn_'), name: o.name + ' (cópia)' }] };
+      const o = s.printers.find(p => p.id === id);
+      if (!o) return s;
+      const copyLabel = s.settings.lang === 'en' ? ' (copy)' : ' (cópia)';
+      return { ...s, printers: [...s.printers, { ...o, id: APP_DATA.uid('prn_'), name: (o.name || 'Printer') + copyLabel }] };
     }),
 
-    addMaterial: (m) => setState(s => ({ ...s, materials: [...s.materials, { ...m, id: APP_DATA.uid('mat_') }] })),
-    updateMaterial: (id, patch) => setState(s => ({ ...s, materials: s.materials.map(m => m.id === id ? { ...m, ...patch } : m) })),
+    addMaterial: (m) => setState(s => ({ ...s, materials: [...s.materials, normMaterial({ ...m, id: APP_DATA.uid('mat_') })] })),
+    updateMaterial: (id, patch) => setState(s => ({ ...s, materials: s.materials.map(m => m.id === id ? normMaterial({ ...m, ...patch }) : m) })),
     removeMaterial: (id) => setState(s => ({ ...s, materials: s.materials.filter(m => m.id !== id) })),
     duplicateMaterial: (id) => setState(s => {
-      const o = s.materials.find(m => m.id === id); if (!o) return s;
-      return { ...s, materials: [...s.materials, { ...o, id: APP_DATA.uid('mat_'), name: o.name + ' (cópia)' }] };
+      const o = s.materials.find(m => m.id === id);
+      if (!o) return s;
+      const copyLabel = s.settings.lang === 'en' ? ' (copy)' : ' (cópia)';
+      return { ...s, materials: [...s.materials, { ...o, id: APP_DATA.uid('mat_'), name: (o.name || 'Material') + copyLabel }] };
     }),
 
     saveQuote: (q) => {
-      const id = APP_DATA.uid('q_');
-      const saved = { ...q, id, savedAt: Date.now() };
-      setState(s => {
-        // se o orçamento veio de um pedido, move o pedido para "em produção"
-        let orders = s.orders || [];
-        if (q.orderId) {
-          orders = orders.map(o => o.id === q.orderId
-            ? { ...o, quoteId: id, status: (!o.status || o.status === 'novo' ? 'producao' : o.status) }
-            : o);
-          // persiste no servidor
-          if (!IS_DEMO) {
-            fetch(`/api/orders/${q.orderId}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ quoteId: id, status: 'producao' }),
-            }).catch(() => {});
-          }
-        }
-        return { ...s, history: [saved, ...s.history], orders };
-      });
+      const id = q.id || APP_DATA.uid('q_');
+      const publicToken = q.publicToken || APP_DATA.uid('tok_');
+      const nowTs = Date.now();
+      const saved = {
+        ...q,
+        id,
+        publicToken,
+        savedAt: q.savedAt || nowTs,
+        updatedAt: nowTs,
+        approvedAt: q.status === 'approved' ? (q.approvedAt || nowTs) : (q.approvedAt || null),
+        expiresAt: q.expiresAt || (nowTs + 15 * 86400000),
+      };
+      setState(s => ({ ...s, history: [saved, ...s.history] }));
+
+      if (q.orderId) {
+        const linked = orders.find(o => o.id === q.orderId);
+        const nextStatus = (!linked || linked.status === 'novo' || linked.status === 'em_analise')
+          ? (q.status === 'approved' ? 'aprovado' : q.status === 'sent' ? 'aguardando_aprovacao' : 'orcado')
+          : linked.status;
+        setOrders(arr => arr.map(o => o.id === q.orderId ? { ...o, quoteId: id, status: nextStatus } : o));
+        patchOrderServer(q.orderId, { quoteId: id, status: nextStatus }, linked);
+      }
+      return saved;
     },
+
+    updateQuote: (id, patch) => {
+      const nowTs = Date.now();
+      if (patch && Object.prototype.hasOwnProperty.call(patch, 'status')) {
+        forceQuoteStatusRef.current = true;
+      }
+      setState(s => ({
+        ...s,
+        history: s.history.map(q => {
+          if (q.id !== id) return q;
+          const next = { ...q, ...patch, updatedAt: nowTs };
+          if (patch && patch.status === 'approved' && !next.approvedAt) next.approvedAt = nowTs;
+          return next;
+        }),
+      }));
+    },
+
     removeQuote: (id) => setState(s => ({ ...s, history: s.history.filter(q => q.id !== id) })),
 
-    addJob: (j) => setState(s => ({ ...s, schedule: [...s.schedule, { ...j, id: APP_DATA.uid('job_') }] })),
-    updateJob: (id, patch) => setState(s => {
-      const job = (s.schedule || []).find(j => j.id === id);
-      let orders = s.orders || [];
-      // quando o trabalho é concluído, archiva o pedido vinculado
-      if (patch.status === 'done' && job && job.quoteId) {
-        orders = orders.map(o =>
-          o.quoteId === job.quoteId && o.status !== 'entregue'
-            ? { ...o, status: 'entregue' } : o
+    addJob: (j) => {
+      const job = { ...j, id: APP_DATA.uid('job_') };
+      setState(s => {
+        let materials = s.materials;
+        if (job.status === 'done' && job.deductStock && !job.stockDeducted && job.materialId) {
+          const grams = (Number(job.weightG) || 0) * Math.max(1, Number(job.qty) || 1);
+          if (grams > 0) {
+            materials = materials.map(m => {
+              if (m.id !== job.materialId) return m;
+              const st = APP_DATA.materialStock(m);
+              return { ...m, remainingG: Math.max(0, st.remaining - grams) };
+            });
+            job.stockDeducted = true;
+          }
+          job.doneAt = job.doneAt || Date.now();
+        }
+        return { ...s, schedule: [...s.schedule, job], materials };
+      });
+      return job.id;
+    },
+
+    updateJob: (id, patch) => {
+      const prevJob = (stateRef.current.schedule || []).find(j => j.id === id);
+      const updPatch = { ...patch, updatedAt: Date.now() };
+      const nextJob = prevJob ? { ...prevJob, ...updPatch } : null;
+
+      setState(s => {
+        let materials = s.materials;
+        const schedule = s.schedule.map(j => {
+          if (j.id !== id) return j;
+          const merged = { ...j, ...updPatch };
+          if (merged.status === 'done' && merged.deductStock && !merged.stockDeducted && merged.materialId) {
+            const grams = Number(merged.actualGrams) > 0
+              ? Number(merged.actualGrams)
+              : (Number(merged.weightG) || 0) * Math.max(1, Number(merged.qty) || 1);
+            if (grams > 0) {
+              materials = materials.map(m => {
+                if (m.id !== merged.materialId) return m;
+                const st = APP_DATA.materialStock(m);
+                return { ...m, remainingG: Math.max(0, st.remaining - grams) };
+              });
+              merged.stockDeducted = true;
+            }
+          }
+          if (merged.status === 'done' && !merged.doneAt) merged.doneAt = Date.now();
+          return merged;
+        });
+        return { ...s, schedule, materials };
+      });
+
+      // Atualiza pedido vinculado sem pular pós-processamento
+      if (nextJob && (nextJob.orderId || nextJob.quoteId)) {
+        const linked = orders.find(o =>
+          (nextJob.orderId && o.id === nextJob.orderId) || (nextJob.quoteId && o.quoteId === nextJob.quoteId)
         );
-        if (!IS_DEMO) {
-          // encontra o pedido para PATCH
-          const linked = orders.find(o => o.quoteId === job.quoteId);
-          if (linked) fetch(`/api/orders/${linked.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'entregue' }),
-          }).catch(() => {});
+        if (linked) {
+          if (patch.status === 'printing' && ['novo', 'em_analise', 'orcado', 'aguardando_aprovacao', 'aprovado'].includes(linked.status)) {
+            setOrders(arr => arr.map(o => o.id === linked.id ? { ...o, status: 'em_producao' } : o));
+            patchOrderServer(linked.id, { status: 'em_producao' }, linked);
+          } else if (patch.status === 'done' && !['entregue', 'cancelado', 'pronto', 'pos_processamento'].includes(linked.status)) {
+            const related = (stateRef.current.schedule || []).map(j => j.id === id ? nextJob : j)
+              .filter(j => (nextJob.orderId && j.orderId === nextJob.orderId) || (nextJob.quoteId && j.quoteId === nextJob.quoteId));
+            if (related.length === 0 || related.every(j => j.status === 'done')) {
+              setOrders(arr => arr.map(o => o.id === linked.id ? { ...o, status: 'pos_processamento' } : o));
+              patchOrderServer(linked.id, { status: 'pos_processamento' }, linked);
+            }
+          }
         }
       }
-      return { ...s, schedule: s.schedule.map(j => j.id === id ? { ...j, ...patch } : j), orders };
-    }),
+    },
+
     removeJob: (id) => setState(s => ({ ...s, schedule: s.schedule.filter(j => j.id !== id) })),
+
+    addExpense: (ex) => {
+      const id = APP_DATA.uid('exp_');
+      setState(s => ({ ...s, expenses: [{ ...ex, id, createdAt: Date.now() }, ...(s.expenses || [])] }));
+      return id;
+    },
+    removeExpense: (id) => setState(s => ({ ...s, expenses: (s.expenses || []).filter(e => e.id !== id) })),
 
     addProduct: (pr) => setState(s => ({ ...s, catalog: [{ ...pr, id: APP_DATA.uid('prod_'), createdAt: Date.now() }, ...s.catalog] })),
     updateProduct: (id, patch) => setState(s => ({ ...s, catalog: s.catalog.map(p => p.id === id ? { ...p, ...patch } : p) })),
     removeProduct: (id) => setState(s => ({ ...s, catalog: s.catalog.filter(p => p.id !== id) })),
 
-    addClient: (c) => { const id = APP_DATA.uid('cli_'); setState(s => ({ ...s, clients: [{ ...c, id, createdAt: Date.now() }, ...(s.clients || [])] })); return id; },
+    addClient: (c) => {
+      const id = APP_DATA.uid('cli_');
+      setState(s => ({ ...s, clients: [{ ...c, id, createdAt: Date.now() }, ...(s.clients || [])] }));
+      return id;
+    },
     updateClient: (id, patch) => setState(s => ({ ...s, clients: (s.clients || []).map(c => c.id === id ? { ...c, ...patch } : c) })),
-    removeClient: (id) => setState(s => ({ ...s,
-      clients: (s.clients || []).filter(c => c.id !== id),
-      orders: (s.orders || []).filter(o => o.clientId !== id),
-      history: s.history.map(q => q.clientId === id ? { ...q, clientId: null } : q) })),
+    removeClient: (id) => {
+      deletedClientIds.current.push(id);
+      setState(s => ({
+        ...s,
+        clients: (s.clients || []).filter(c => c.id !== id),
+        history: s.history.map(q => q.clientId === id ? { ...q, clientId: null } : q),
+        schedule: s.schedule.map(j => j.clientId === id ? { ...j, clientId: null } : j),
+      }));
+      setOrders(arr => arr.map(o => o.clientId === id ? { ...o, clientId: null } : o));
+      if (!IS_DEMO) {
+        fetch(`/api/clients/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      }
+    },
 
     // ── pedidos do balcão ──
     markClientOrdersSeen: (clientId) => {
-      setState(s => ({ ...s, orders: (s.orders || []).map(o =>
-        o.clientId === clientId && !o.seen ? { ...o, seen: true } : o
-      )}));
+      const unseen = orders.filter(o => o.clientId === clientId && !o.seen);
+      if (unseen.length === 0) return;
+      setOrders(arr => arr.map(o => (o.clientId === clientId && !o.seen ? { ...o, seen: true } : o)));
       if (!IS_DEMO) {
-        // PATCH seen=true para todos os pedidos deste cliente não vistos
-        (state.orders || [])
-          .filter(o => o.clientId === clientId && !o.seen)
-          .forEach(o => fetch(`/api/orders/${o.id}`, {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ seen: true }),
-          }).catch(() => {}));
+        unseen.forEach(o => patchOrderServer(o.id, { seen: true }));
       }
     },
+    updateOrder: (id, patch) => {
+      const prevOrder = orders.find(o => o.id === id);
+      setOrders(arr => arr.map(o => o.id === id ? { ...o, ...patch } : o));
+      patchOrderServer(id, patch, prevOrder);
+    },
+    updateOrderPayment: (id, paymentStatus, depositAmount) => {
+      const prevOrder = orders.find(o => o.id === id);
+      const patch = depositAmount !== undefined ? { paymentStatus, depositAmount } : { paymentStatus };
+      setOrders(arr => arr.map(o => o.id === id ? { ...o, ...patch } : o));
+      patchOrderServer(id, patch, prevOrder);
+    },
+    refreshOrders: fetchOrders,
+    addDemoOrder: (ord) => setOrders(arr => [ord, ...arr]),
     setOrderStatus: (id, status) => {
-      setState(s => ({ ...s, orders: (s.orders || []).map(o => o.id === id ? { ...o, status } : o) }));
-      if (!IS_DEMO) fetch(`/api/orders/${id}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      }).catch(() => {});
+      const prevOrder = orders.find(o => o.id === id);
+      setOrders(arr => arr.map(o => o.id === id ? { ...o, status } : o));
+      patchOrderServer(id, { status }, prevOrder);
     },
     removeOrder: (id) => {
-      setState(s => ({ ...s, orders: (s.orders || []).filter(o => o.id !== id) }));
-      if (!IS_DEMO) fetch(`/api/orders/${id}`, { method: 'DELETE' }).catch(() => {});
+      const prevOrders = orders;
+      setOrders(arr => arr.filter(o => o.id !== id));
+      if (!IS_DEMO) {
+        fetch(`/api/orders/${encodeURIComponent(id)}`, { method: 'DELETE' })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); })
+          .catch(() => {
+            setOrders(prevOrders);
+            if (toast) toast.err('Falha ao excluir pedido.');
+          });
+      }
     },
 
-    // backup / restauração
-    exportData: () => JSON.stringify({ __app: 'HFSTO', __v: 1, exportedAt: Date.now(),
-      data: { printers: state.printers, materials: state.materials, history: state.history,
-        schedule: state.schedule, catalog: state.catalog, clients: state.clients || [], settings: state.settings } }, null, 2),
-    importData: (json, mode) => {
-      let obj; try { obj = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { return { ok: false, error: 'parse' }; }
+    // backup / restauração / apagar tudo
+    exportData: () => JSON.stringify({
+      __app: 'HFSTO', __v: 2, exportedAt: Date.now(),
+      data: {
+        printers: state.printers, materials: state.materials, history: state.history,
+        schedule: state.schedule, catalog: state.catalog, clients: state.clients || [],
+        orders, settings: state.settings,
+      },
+    }, null, 2),
+
+    importData: async (json, mode) => {
+      let obj;
+      try { obj = typeof json === 'string' ? JSON.parse(json) : json; } catch { return { ok: false, error: 'parse' }; }
       const d = obj && obj.data ? obj.data : obj;
-      if (!d || (!d.materials && !d.printers && !d.history)) return { ok: false, error: 'shape' };
+      if (!d || typeof d !== 'object' || (!Array.isArray(d.materials) && !Array.isArray(d.printers) && !Array.isArray(d.history) && !Array.isArray(d.clients))) {
+        return { ok: false, error: 'shape' };
+      }
+      if (!IS_DEMO) {
+        try {
+          if (saveTimer.current) {
+            clearTimeout(saveTimer.current);
+            saveTimer.current = null;
+          }
+          pendingSaveRef.current = false;
+          const qs = mode === 'merge' ? '?mode=merge' : '';
+          const r = await fetch(`/api/import${qs}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: d }),
+          });
+          if (!r.ok) return { ok: false, error: 'server' };
+          const stRes = await fetch(API);
+          if (stRes.ok) {
+            const remote = await stRes.json();
+            const parsed = parseState(remote);
+            if (parsed) {
+              skipNextSaveRef.current = true;
+              setState(parsed);
+            }
+          }
+          fetchOrders();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: 'network' };
+        }
+      }
       setState(s => {
         if (mode === 'merge') {
-          const byId = (arr) => { const seen = new Set((s[arr] || []).map(x => x.id)); return [...(s[arr] || []), ...((d[arr] || []).filter(x => !seen.has(x.id)))]; };
-          return { ...s,
-            printers: byId('printers'), materials: byId('materials'), history: byId('history'),
-            schedule: byId('schedule'), catalog: byId('catalog'), clients: byId('clients'),
-            settings: { ...s.settings, ...(d.settings || {}) } };
+          const byId = (arrName, normFn) => {
+            const cur = s[arrName] || [];
+            const inc = Array.isArray(d[arrName]) ? d[arrName] : [];
+            const seen = new Set(cur.map(x => x && x.id));
+            const merged = [...cur, ...inc.filter(x => x && !seen.has(x.id))];
+            return normFn ? merged.map(normFn) : merged;
+          };
+          return {
+            ...s,
+            printers: byId('printers', normPrinter),
+            materials: byId('materials', normMaterial),
+            history: byId('history'),
+            schedule: byId('schedule'),
+            catalog: byId('catalog'),
+            clients: byId('clients'),
+            expenses: byId('expenses'),
+            settings: { ...s.settings, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) },
+          };
         }
-        return { ...s,
-          printers: d.printers || s.printers, materials: d.materials || s.materials,
-          history: d.history || [], schedule: d.schedule || [], catalog: d.catalog || [], clients: d.clients || [],
-          settings: { ...APP_DATA.SETTINGS, ...(d.settings || {}) } };
+        return {
+          ...s,
+          printers: (Array.isArray(d.printers) ? d.printers : s.printers).map(normPrinter),
+          materials: (Array.isArray(d.materials) ? d.materials : s.materials).map(normMaterial),
+          history: Array.isArray(d.history) ? d.history : [],
+          schedule: Array.isArray(d.schedule) ? d.schedule : [],
+          catalog: Array.isArray(d.catalog) ? d.catalog : [],
+          clients: Array.isArray(d.clients) ? d.clients : [],
+          expenses: Array.isArray(d.expenses) ? d.expenses : [],
+          settings: { ...APP_DATA.SETTINGS, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) },
+        };
       });
+      if (IS_DEMO && Array.isArray(d.orders)) {
+        setOrders(cur => {
+          if (mode === 'merge') {
+            const seen = new Set(cur.map(x => x && x.id));
+            return [...cur, ...d.orders.filter(x => x && !seen.has(x.id))];
+          }
+          return d.orders;
+        });
+      }
       return { ok: true };
     },
 
-    // baixa de estoque do filamento (consumo em gramas)
-    consumeMaterial: (id, grams) => setState(s => ({ ...s, materials: s.materials.map(m =>
-      m.id === id ? { ...m, remainingG: Math.max(0, (m.remainingG != null ? m.remainingG : (m.spoolWeight || 1000) * (m.spools || 1)) - grams) } : m) })),
-  };
+    wipeAll: async () => {
+      if (IS_DEMO) return;
+      const blank = makeDefault();
+      pendingSaveRef.current = false;
+      synced.current = false;
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
+      try {
+        await fetch(API, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...blank, _wipeAll: true }),
+        });
+      } catch { /* ignore */ }
+      location.reload();
+    },
+
+    consumeMaterial: (id, grams) => {
+      const g = Number(grams);
+      if (!Number.isFinite(g) || g <= 0) return;
+      setState(s => ({
+        ...s,
+        materials: s.materials.map(m => {
+          if (m.id !== id) return m;
+          const st = APP_DATA.materialStock(m);
+          return { ...m, remainingG: Math.max(0, st.remaining - g) };
+        }),
+      }));
+    },
+  }), [state, orders, loading, fetchOrders, patchOrderServer, toast]);
 
   return React.createElement(StoreCtx.Provider, { value: api }, children);
 }

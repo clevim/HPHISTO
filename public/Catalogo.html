@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="console">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HΦSTO — vitrine de peças 3D</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <meta name="theme-color" content="#1a1206" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { min-height: 100vh; padding: clamp(14px, 3.5vw, 36px); }
+    .cat-wrap { width: min(1120px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; position: relative; z-index: 1; }
+    .cat-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding: 18px 22px; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+    .cat-brand { display: flex; align-items: center; gap: 12px; }
+    .cat-sq { width: 38px; height: 38px; border-radius: 3px; background: var(--accent); display: grid; place-items: center; flex: none; }
+    .cat-sq img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
+    .cat-brand b { display: block; font-family: var(--font-display); font-weight: 800; font-size: 17px; text-transform: uppercase; }
+    .cat-brand small { display: block; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+    .cat-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .cat-search { min-width: 220px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+    .cat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cat-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); color: var(--ink-2); font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; cursor: pointer; }
+    .cat-pill.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+    .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+    .cat-card { background: var(--card); border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow-sm); }
+    .cat-img { height: 170px; background: radial-gradient(circle at 50% 45%, oklch(from var(--c, var(--accent)) l c h / 0.16), var(--readout-bg)); display: grid; place-items: center; position: relative; overflow: hidden; }
+    .cat-img img { width: 100%; height: 100%; object-fit: cover; }
+    .cat-price { position: absolute; top: 10px; right: 10px; background: var(--accent); color: var(--accent-ink); font-family: var(--font-mono); font-weight: 800; font-size: 13px; padding: 4px 10px; border-radius: 4px; }
+    .cat-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .cat-title { font-family: var(--font-display); font-weight: 700; font-size: 16px; }
+    .cat-desc { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; flex: 1; }
+    .cat-meta { font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); text-transform: uppercase; }
+    .cat-cta { margin-top: 10px; width: 100%; justify-content: center; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="cat-wrap">
+    <header class="cat-head">
+      <div class="cat-brand">
+        <span class="cat-sq"><img src="/assets/logo-mark.png" alt="HΦSTO" /></span>
+        <div>
+          <b id="studioName">HΦSTO Studio 3D</b>
+          <small>Vitrine de peças sob encomenda</small>
+        </div>
+      </div>
+      <div class="cat-controls">
+        <input type="search" id="searchBox" class="cat-search" placeholder="Buscar peça ou material…" />
+        <a href="/pedido" class="btn btn-primary" style="text-decoration:none;">Enviar meu arquivo ▸</a>
+      </div>
+    </header>
+
+    <div class="cat-pills" id="catPills"></div>
+
+    <main id="gridWrap">
+      <div style="text-align:center;padding:42px;color:var(--ink-3);font-family:var(--font-mono);font-size:12px;">Carregando vitrine…</div>
+    </main>
+
+    <footer style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;font-family:var(--font-mono);font-size:10px;color:var(--ink-3);padding:6px 4px;">
+      <span>HΦSTO Systems</span>
+      <a href="/acompanhar" style="color:var(--accent);text-decoration:none;">Acompanhar meu pedido ▸</a>
+    </footer>
+  </div>
+
+  <script>
+  (function () {
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    try {
+      const t = localStorage.getItem('calc3d_theme');
+      if (t) document.documentElement.setAttribute('data-theme', t);
+    } catch {}
+
+    let allItems = [];
+    let curCat = 'Todas';
+    let curQuery = '';
+
+    function fmtMoney(v, cur) {
+      try { return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: cur || 'BRL' }).format(Number(v) || 0); }
+      catch { return 'R$ ' + (Number(v) || 0).toFixed(2); }
+    }
+
+    function isoFallbackSvg(col) {
+      return `<svg width="78" height="78" viewBox="-40 -40 80 80"><polygon points="0,-28 28,-12 0,4 -28,-12" fill="${esc(col)}" fill-opacity="0.85"/><polygon points="-28,-12 0,4 0,30 -28,14" fill="${esc(col)}" fill-opacity="0.58"/><polygon points="0,4 28,-12 28,14 0,30" fill="${esc(col)}" fill-opacity="0.38"/></svg>`;
+    }
+
+    function render() {
+      const wrap = $('gridWrap');
+      const filtered = allItems.filter(it => {
+        if (curCat !== 'Todas' && (it.category || 'Geral') !== curCat) return false;
+        if (curQuery) {
+          const hay = `${it.name} ${it.category} ${it.description} ${it.materialName}`.toLowerCase();
+          if (!hay.includes(curQuery.toLowerCase())) return false;
+        }
+        return true;
+      });
+      if (!filtered.length) {
+        wrap.innerHTML = `<div class="card" style="padding:36px;text-align:center;">
+          <h2 style="font-family:var(--font-display);margin-bottom:8px;">Nenhuma peça encontrada</h2>
+          <p style="font-size:13px;color:var(--ink-3);margin-bottom:14px;">Envie seu próprio arquivo STL, OBJ ou 3MF para orçamento sob medida.</p>
+          <a href="/pedido" class="btn btn-primary" style="text-decoration:none;">Abrir pedido personalizado</a>
+        </div>`;
+        return;
+      }
+      wrap.innerHTML = `<div class="cat-grid">${filtered.map(it => {
+        const href = `/pedido?item=${encodeURIComponent(it.name)}&mat=${encodeURIComponent(it.materialName || '')}`;
+        return `<article class="cat-card">
+          <div class="cat-img" style="--c:${esc(it.materialColor || '#E8A33B')};">
+            ${it.photo ? `<img src="${esc(it.photo)}" alt="${esc(it.name)}" />` : isoFallbackSvg(it.materialColor || '#E8A33B')}
+            <span class="cat-price">${esc(fmtMoney(it.price, it.currency))}</span>
+          </div>
+          <div class="cat-body">
+            <div class="cat-meta">${esc(it.category || 'Geral')}${it.materialName ? ' · ' + esc(it.materialName) : ''}</div>
+            <h2 class="cat-title">${esc(it.name)}</h2>
+            ${it.description ? `<p class="cat-desc">${esc(it.description)}</p>` : '<div style="flex:1"></div>'}
+            <div class="cat-meta">${it.weightG ? Math.round(it.weightG) + 'g · ' : ''}${it.hours ? Number(it.hours).toFixed(1) + 'h est.' : ''}</div>
+            <a class="btn btn-primary cat-cta" href="${href}">Pedir esta peça ▸</a>
+          </div>
+        </article>`;
+      }).join('')}</div>`;
+    }
+
+    function renderPills() {
+      const cats = ['Todas', ...new Set(allItems.map(it => it.category || 'Geral'))];
+      $('catPills').innerHTML = cats.map(c =>
+        `<button type="button" class="cat-pill${c === curCat ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`
+      ).join('');
+    }
+
+    $('catPills').addEventListener('click', e => {
+      const b = e.target.closest('.cat-pill'); if (!b) return;
+      curCat = b.dataset.cat;
+      renderPills();
+      render();
+    });
+    $('searchBox').addEventListener('input', e => { curQuery = e.target.value.trim(); render(); });
+
+    fetch('/api/public/storefront')
+      .then(r => r.json())
+      .then(data => {
+        if (data?.studio?.name) $('studioName').textContent = data.studio.name;
+        allItems = Array.isArray(data?.items) ? data.items : [];
+        renderPills();
+        render();
+      })
+      .catch(() => {
+        $('gridWrap').innerHTML = `<div style="text-align:center;padding:32px;color:var(--danger);">Não foi possível carregar a vitrine agora.</div>`;
+      });
+  })();
+  </script>
+</body>
+</html>

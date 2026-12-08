@@ -2,11 +2,11 @@
 <html lang="pt-BR" data-theme="console">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HΦSTO — forjar nova oficina</title>
-  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <meta name="theme-color" content="#1a1206" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="/styles.css" />
   <style>
     html, body { height: 100%; }
     body { min-height: 100%; display: grid; place-items: center; padding: clamp(16px, 4vw, 48px); overflow: auto; }
@@ -28,6 +28,7 @@
 
     .auth-aside {
       position: relative; padding: 30px 30px 22px; display: flex; flex-direction: column;
+      color: var(--hud-ink);
       background:
         radial-gradient(120% 80% at 50% 0%, oklch(from var(--accent) l c h / 0.06), transparent 60%),
         linear-gradient(var(--grid-line) 1px, transparent 1px),
@@ -40,8 +41,8 @@
     .brand-sq { width: 40px; height: 40px; border-radius: 2px; background: var(--accent); display: grid; place-items: center; flex: none; position: relative; }
     .brand-sq::after { content: ""; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid var(--accent); }
     .brand-sq img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
-    .brand-tt { font-family: var(--font-display); font-weight: 800; font-size: 17px; letter-spacing: -0.01em; text-transform: uppercase; line-height: 1; }
-    .brand-tt small { display: block; font-family: var(--font-mono); font-weight: 400; font-size: 8px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; margin-top: 5px; }
+    .brand-tt { font-family: var(--font-display); font-weight: 800; font-size: 17px; letter-spacing: -0.01em; text-transform: uppercase; line-height: 1; color: var(--hud-ink); }
+    .brand-tt small { display: block; font-family: var(--font-mono); font-weight: 400; font-size: 8px; letter-spacing: 0.16em; color: var(--hud-ink-2); text-transform: uppercase; margin-top: 5px; }
 
     .login-spool { position: relative; flex: 1; display: grid; place-items: center; min-height: 230px; margin: 6px 0; }
     .login-spool svg { width: min(248px, 64%); height: auto; overflow: visible; }
@@ -60,19 +61,20 @@
     .ls-core { fill: var(--card); stroke: none; }
     .ls-coreshadow { fill: none; stroke: oklch(0 0 0 / 0.45); stroke-width: 4; }
     .ls-pct { font-family: var(--font-mono); fill: var(--accent); font-weight: 700; }
-    .ls-sub { font-family: var(--font-mono); fill: var(--ink-3); }
+    .ls-sub { font-family: var(--font-mono); fill: var(--hud-ink-2); }
 
-    .aside-status { display: flex; align-items: center; gap: 9px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 12px; }
+    .aside-status { display: flex; align-items: center; gap: 9px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hud-ink-2); border-top: 1px solid var(--hud-line); padding-top: 12px; }
     .aside-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 8px var(--accent); animation: blink 2s steps(1) infinite; }
     @keyframes blink { 50% { opacity: .3; } }
     .aside-status b { color: var(--accent); font-weight: 700; }
     .aside-status .spacer { flex: 1; }
-    .aside-status .ver { color: var(--ink-3); letter-spacing: 0.08em; }
+    .aside-status .ver { color: var(--hud-ink-2); letter-spacing: 0.08em; }
 
     .auth-form { position: relative; padding: 34px clamp(26px, 4vw, 40px); display: flex; flex-direction: column; }
     .form-head h1 { font-family: var(--font-display); font-weight: 800; font-size: 26px; letter-spacing: -0.02em; text-transform: uppercase; margin-top: 4px; }
     .auth-fields { display: flex; flex-direction: column; gap: 14px; margin-top: 22px; }
     .ctrl-wrap { position: relative; }
+    .ctrl-wrap input { padding-right: 42px; }
     .ctrl-wrap .reveal { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 34px; height: calc(100% - 4px); display: grid; place-items: center; color: var(--ink-3); border-left: 1px solid var(--line-2); background: none; }
     .ctrl-wrap .reveal:hover { color: var(--accent); }
     .ctrl-wrap .reveal svg { width: 16px; height: 16px; }
@@ -110,6 +112,14 @@
       .auth-aside { border-right: none; border-bottom: 1px solid var(--line); }
       .login-spool { min-height: 150px; } .login-spool svg { width: 150px; }
     }
+    @media (max-width: 480px) {
+      body { padding: 0; align-items: stretch; }
+      .auth-deck { border-radius: 0; border-left: none; border-right: none; min-height: 100svh; }
+      .auth-deck::before, .auth-deck::after, .screw { display: none; }
+      .auth-aside { padding: 18px 18px 14px; }
+      .login-spool { min-height: 112px; } .login-spool svg { width: 112px; }
+      .auth-form { padding: 22px 18px 20px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .ls-spin, .ls-glowline, .aside-status .dot, .auth-deck { animation: none; }
     }
@@ -127,7 +137,7 @@
         <button data-t="paper" title="Papel" aria-label="Tema Papel"></button>
       </div>
       <div class="aside-brand">
-        <span class="brand-sq"><img src="assets/logo-mark.png" alt="HØSTO" /></span>
+        <span class="brand-sq"><img src="/assets/logo-mark.png" alt="HΦSTO" /></span>
         <span class="brand-tt">HΦSTO<small>Forja de preços 3D</small></span>
       </div>
       <div class="login-spool">
@@ -146,6 +156,10 @@
       <div class="form-head">
         <div class="section-label">Nova oficina</div>
         <h1>Criar conta</h1>
+      </div>
+
+      <div id="closedNotice" style="display:none;margin-top:14px;padding:10px 12px;border:1px solid var(--accent);background:var(--accent-wash);border-radius:var(--radius);font-size:12px;line-height:1.45;color:var(--ink-2);">
+        Sistema já possui conta configurada. Novos cadastros exigem autenticação do administrador. <a href="Login.html" style="color:var(--accent);font-weight:700;">Ir para login ▸</a>
       </div>
 
       <form id="signupForm" novalidate>
@@ -175,7 +189,7 @@
           </label>
         </div>
 
-        <div class="err" id="err"></div>
+        <div class="err" id="err" role="alert"></div>
 
         <button type="submit" class="btn btn-primary btn-enter" id="enter">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>
@@ -215,19 +229,19 @@
       return { d, rOut };
     }
 
-    let curFrac = -1;
-    function drawSpool(frac) {
-      if (frac === curFrac) return; curFrac = frac;
+    let curFrac = -1, spoolEls = null;
+    function initSpool() {
+      if (spoolEls) return spoolEls;
       svg.textContent = '';
       const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'ls-spin');
       g.appendChild(C('ls-flange', { cx: 150, cy: 150, r: 145 }));
       g.appendChild(C('ls-flange-in', { cx: 150, cy: 150, r: 137 }));
-      const sp = spiralPath(frac);
-      if (sp.d) {
-        g.appendChild(C('ls-mass', { cx: 150, cy: 150, r: sp.rOut }));
-        g.appendChild(P('ls-spiral', sp.d));
-        g.appendChild(P('ls-glowline', sp.d, { pathLength: 1000 }));
-      }
+      const massEl = C('ls-mass', { cx: 150, cy: 150, r: 103 });
+      const spiralEl = P('ls-spiral', '');
+      const glowEl = P('ls-glowline', '', { pathLength: 1000 });
+      g.appendChild(massEl);
+      g.appendChild(spiralEl);
+      g.appendChild(glowEl);
       for (let i = 0; i < 8; i++) {
         const a = (i * 45 - 90) * Math.PI / 180;
         g.appendChild(C('ls-hole', { cx: 150 + 141 * Math.cos(a), cy: 150 + 141 * Math.sin(a), r: 6 }));
@@ -235,9 +249,24 @@
       g.appendChild(C('ls-coreshadow', { cx: 150, cy: 150, r: 104 }));
       g.appendChild(C('ls-core', { cx: 150, cy: 150, r: 102 }));
       svg.appendChild(g);
+      const pctEl = TXT('ls-pct', 150, 148, 26, '0%');
+      const subEl = TXT('ls-sub', 150, 168, 9, 'FORJANDO', 'var(--ink-3)');
+      svg.appendChild(pctEl);
+      svg.appendChild(subEl);
+      spoolEls = { massEl, spiralEl, glowEl, pctEl, subEl };
+      return spoolEls;
+    }
+    function drawSpool(frac) {
+      if (frac === curFrac) return; curFrac = frac;
+      const els = initSpool();
+      const sp = spiralPath(frac);
+      els.massEl.setAttribute('r', sp.d ? sp.rOut : 103);
+      els.massEl.style.display = sp.d ? '' : 'none';
+      els.spiralEl.setAttribute('d', sp.d || '');
+      els.glowEl.setAttribute('d', sp.d || '');
       const pct = Math.round(frac * 100);
-      svg.appendChild(TXT('ls-pct', 150, 148, 26, pct + '%'));
-      svg.appendChild(TXT('ls-sub', 150, 168, 9, frac >= 1 ? 'FORJADO' : 'FORJANDO', 'var(--ink-3)'));
+      els.pctEl.textContent = pct + '%';
+      els.subEl.textContent = frac >= 1 ? 'FORJADO' : 'FORJANDO';
       document.getElementById('lsGlow').style.opacity = (0.18 + frac * 0.7).toFixed(2);
     }
 
@@ -247,7 +276,7 @@
     const termsEl = document.getElementById('terms');
     const statTxt = document.getElementById('statTxt');
     const statDot = document.getElementById('statDot');
-    const emailOk = v => /.+@.+\..+/.test(v);
+    const emailOk = v => /^\S+@\S+\.\S+$/.test(v);
 
     function checks() {
       return {
@@ -267,15 +296,15 @@
       if (frac >= 1) { statTxt.textContent = 'PRONTA'; statDot.style.background = 'var(--good)'; statDot.style.boxShadow = '0 0 8px var(--good)'; }
       else if (frac > 0) { statTxt.textContent = 'ENROLANDO'; statDot.style.background = 'var(--accent)'; statDot.style.boxShadow = '0 0 8px var(--accent)'; }
       else { statTxt.textContent = 'VAZIA'; statDot.style.background = 'var(--ink-3)'; statDot.style.boxShadow = 'none'; }
-      // força da senha
+      // força da senha alinhada com mínimo de 6 caracteres
       const v = senhaEl.value; let score = 0;
-      if (v.length >= 6) score++;
-      if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score++;
-      if (/\d/.test(v) || /[^A-Za-z0-9]/.test(v)) score++;
+      if (v.length >= 6) score = 1;
+      if (v.length >= 8 && ((/[A-Z]/.test(v) && /[a-z]/.test(v)) || /\d/.test(v))) score = 2;
+      if (v.length >= 10 && /[A-Z]/.test(v) && /[a-z]/.test(v) && (/\d/.test(v) || /[^A-Za-z0-9]/.test(v))) score = 3;
       const strength = document.getElementById('strength');
       strength.className = 'strength' + (v ? ' s' + score : '');
       strength.querySelector('span').style.width = v ? (score / 3 * 100) + '%' : '0';
-      document.getElementById('strengthTxt').textContent = !v ? 'mín. 6 caracteres' : ['fraca', 'fraca', 'média', 'forte'][score];
+      document.getElementById('strengthTxt').textContent = !v ? 'mín. 6 caracteres' : ['muito curta (mín. 6)', 'válida', 'média', 'forte'][score];
     }
 
     [oficina, emailEl, senhaEl].forEach(el => el.addEventListener('input', update));
@@ -287,15 +316,28 @@
       this.style.color = show ? 'var(--accent)' : '';
     });
 
-    // tema
+    // tema + acento sincronizados
     const sw = document.getElementById('themeSwitch');
-    const saved = localStorage.getItem('calc3d_theme') || 'console';
+    let saved = 'console';
+    let savedAccent = null;
+    try {
+      saved = localStorage.getItem('calc3d_theme') || 'console';
+      savedAccent = localStorage.getItem('calc3d_accent');
+    } catch {}
     document.documentElement.setAttribute('data-theme', saved);
+    if (savedAccent && /^#[0-9a-fA-F]{6}$/.test(savedAccent)) {
+      const r = parseInt(savedAccent.slice(1,3),16), g = parseInt(savedAccent.slice(3,5),16), bl = parseInt(savedAccent.slice(5,7),16);
+      const lum = (0.299*r + 0.587*g + 0.114*bl) / 255;
+      document.documentElement.style.setProperty('--accent', savedAccent);
+      document.documentElement.style.setProperty('--accent-ink', lum > 0.58 ? '#18130a' : '#f8f5ef');
+    }
     sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === saved));
     sw.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       document.documentElement.setAttribute('data-theme', b.dataset.t);
-      localStorage.setItem('calc3d_theme', b.dataset.t);
+      document.documentElement.style.removeProperty('--accent');
+      document.documentElement.style.removeProperty('--accent-ink');
+      try { localStorage.setItem('calc3d_theme', b.dataset.t); } catch {}
       sw.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     });
 
@@ -326,12 +368,12 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: emailEl.value.trim(), password: senhaEl.value, name: oficina.value.trim() }),
         });
-        const d = await r.json();
+        const d = await r.json().catch(() => ({}));
         if (r.ok) {
           deck.classList.add('igniting');
           statTxt.textContent = 'ONLINE';
           statDot.style.background = 'var(--good)'; statDot.style.boxShadow = '0 0 8px var(--good)';
-          setTimeout(() => { window.location.href = 'index.html'; }, 1250);
+          setTimeout(() => { window.location.href = '/index.html'; }, 1250);
         } else {
           document.getElementById('enter').disabled = false;
           enterTxt.textContent = 'Forjar minha conta';
@@ -345,11 +387,20 @@
     });
 
     document.getElementById('termsLink').addEventListener('click', e => {
-      e.preventDefault(); fail('termos disponíveis na versão de produção');
+      e.preventDefault(); fail('uso interno da sua oficina — dados ficam armazenados no seu servidor.');
     });
 
-    // já autenticado? vai direto
-    fetch('/api/auth/me').then(r => { if (r.ok) window.location.replace('index.html'); }).catch(() => {});
+    // já autenticado vai direto; se já houver usuário sem login, informa bloqueio de cadastro aberto
+    fetch('/api/auth/me')
+      .then(async r => {
+        if (r.ok) { window.location.replace('/index.html'); return; }
+        const d = await r.json().catch(() => ({}));
+        if (d && d.hasUsers) {
+          const n = document.getElementById('closedNotice');
+          if (n) n.style.display = '';
+        }
+      })
+      .catch(() => {});
 
     drawSpool(0);
   </script>

@@ -14,9 +14,11 @@ services:
       - PORT=2346
       - DB_PATH=/data/hphisto.db
       - NODE_ENV=production
-      - COOKIE_SECURE=true
+      # Defina COOKIE_SECURE=true apenas se acessar via HTTPS (proxy reverso com TLS)
+      - COOKIE_SECURE=false
       - API_TOKEN=
       - CORS_ORIGIN=*
+      - TRUST_PROXY=1
     image: ghcr.io/clevim/hphisto:latest
     labels:
       icon: https://raw.githubusercontent.com/clevim/hphisto/main/public/assets/icon-192.png

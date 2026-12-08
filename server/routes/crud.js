@@ -1,22 +1,34 @@
 const express = require('express');
 const crypto = require('crypto');
-const { readState, writeState } = require('../db');
+const { db, readState, writeState } = require('../db');
 
 function uid(prefix) {
-  return prefix + crypto.randomBytes(4).toString('hex');
+  return prefix + crypto.randomBytes(6).toString('hex');
+}
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function firstQuery(v) {
+  return Array.isArray(v) ? v[0] : v;
 }
 
 // Factory de CRUD genérico para qualquer coleção do estado (kv store)
-function makeCRUD(collection, idPrefix) {
+function makeCRUD(collection, idPrefix, opts = {}) {
   const router = express.Router();
 
   router.get('/', (req, res) => {
     const state = readState();
     let items = state[collection] || [];
-    if (req.query.status)     items = items.filter(x => x.status     === req.query.status);
-    if (req.query.printerId)  items = items.filter(x => x.printerId  === req.query.printerId);
-    if (req.query.materialId) items = items.filter(x => x.materialId === req.query.materialId);
-    if (req.query.clientId)   items = items.filter(x => x.clientId   === req.query.clientId);
+    const status = firstQuery(req.query.status);
+    const printerId = firstQuery(req.query.printerId);
+    const materialId = firstQuery(req.query.materialId);
+    const clientId = firstQuery(req.query.clientId);
+    if (status)     items = items.filter(x => x.status     === status);
+    if (printerId)  items = items.filter(x => x.printerId  === printerId);
+    if (materialId) items = items.filter(x => x.materialId === materialId);
+    if (clientId)   items = items.filter(x => x.clientId   === clientId);
     res.json(items);
   });
 
@@ -27,34 +39,46 @@ function makeCRUD(collection, idPrefix) {
   });
 
   router.post('/', (req, res) => {
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Payload inválido' });
     const state = readState();
-    const item = { ...req.body, id: uid(idPrefix), createdAt: Date.now() };
+    const body = { ...req.body };
+    delete body.id;
+    const item = { ...body, id: uid(idPrefix), createdAt: Date.now() };
     state[collection] = [...(state[collection] || []), item];
     writeState(state);
     res.status(201).json(item);
   });
 
   router.put('/:id', (req, res) => {
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Payload inválido' });
     const state = readState();
     const list = state[collection] || [];
     const idx = list.findIndex(x => x.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Not found' });
-    list[idx] = { ...list[idx], ...req.body, id: req.params.id };
+    const body = { ...req.body };
+    delete body.id;
+    delete body.createdAt;
+    list[idx] = { ...list[idx], ...body, id: req.params.id };
     state[collection] = list;
     writeState(state);
     res.json(list[idx]);
   });
 
   router.delete('/:id', (req, res) => {
-    const state = readState();
-    const before = (state[collection] || []).length;
-    state[collection] = (state[collection] || []).filter(x => x.id !== req.params.id);
-    if (state[collection].length === before) return res.status(404).json({ error: 'Not found' });
-    writeState(state);
+    const deleted = db.transaction(() => {
+      const state = readState();
+      const before = (state[collection] || []).length;
+      state[collection] = (state[collection] || []).filter(x => x && x.id !== req.params.id);
+      if (state[collection].length === before) return false;
+      if (typeof opts.onDelete === 'function') opts.onDelete(req.params.id, state);
+      writeState(state);
+      return true;
+    })();
+    if (!deleted) return res.status(404).json({ error: 'Not found' });
     res.json({ ok: true });
   });
 
   return router;
 }
 
-module.exports = { makeCRUD, uid };
+module.exports = { makeCRUD, uid, isPlainObject };

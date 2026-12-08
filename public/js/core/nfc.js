@@ -1,5 +1,4 @@
-/* Gerador de NFC/RFID para filamentos — formato Anycubic ACE v2.
-   Portado da spec de engenharia reversa (DnG-Crafts/ACE-RFID). */
+/* Gerador de NFC/RFID para filamentos — formato Anycubic ACE v2 + OpenSpool + JSON */
 window.NFC = (function () {
 
   const MAT_SKU = { PLA: 'PL', PETG: 'PT', ABS: 'AB', TPU: 'TP', ASA: 'AS', PA: 'PA', PC: 'PC', 'PLA+': 'PP', FLEX: 'TP', HIPS: 'AB', TRITAN: 'PT' };
@@ -11,7 +10,6 @@ window.NFC = (function () {
     { code: 'PU', rgb: [150, 100, 210] }, { code: 'LB', rgb: [120, 190, 220] },
   ];
 
-  // defaults de temperatura por material (°C)
   const TEMP_DEFAULTS = {
     PLA: { ext: [190, 220], bed: [50, 60] }, 'PLA+': { ext: [205, 230], bed: [55, 65] },
     PETG: { ext: [230, 250], bed: [70, 85] }, ABS: { ext: [230, 260], bed: [90, 110] },
@@ -24,10 +22,11 @@ window.NFC = (function () {
   function hexToRgb(hex) {
     if (!hex) return [240, 240, 240];
     let h = String(hex).replace('#', '').trim();
-    if (h.length === 3) h = h.split('').map(c => c + c).join('');
-    if (h.length < 6) return [240, 240, 240];
+    if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map(c => c + c).join('');
+    if (!/^[0-9a-f]{6}$/i.test(h)) return [240, 240, 240];
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
   }
+
   function nearestColorCode(rgb) {
     let best = COLOR_SKU[0], bd = Infinity;
     for (const c of COLOR_SKU) {
@@ -36,21 +35,33 @@ window.NFC = (function () {
     }
     return best.code;
   }
-  function toLE16(v) { v = Math.max(0, Math.min(65535, Math.round(v))); return [v & 0xFF, (v >> 8) & 0xFF]; }
+
+  function toLE16(v) {
+    const n = Number.isFinite(Number(v)) ? Number(v) : 0;
+    const clamped = Math.max(0, Math.min(65535, Math.round(n)));
+    return [clamped & 0xFF, (clamped >> 8) & 0xFF];
+  }
+
   function padASCII(str, len) {
+    const clean = String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '');
     const out = [];
-    for (let i = 0; i < len; i++) out.push(i < str.length ? str.charCodeAt(i) & 0xFF : 0x00);
+    for (let i = 0; i < len; i++) out.push(i < clean.length ? clean.charCodeAt(i) & 0xFF : 0x00);
     return out;
   }
+
   function normMat(type) {
     const t = String(type || 'PLA').toUpperCase();
     if (MAT_SKU[t]) return t;
-    // mapeia variantes
     if (t.includes('PETG')) return 'PETG';
+    if (t.includes('PLA+')) return 'PLA+';
     if (t.includes('PLA')) return 'PLA';
     if (t.includes('ABS')) return 'ABS';
     if (t.includes('TPU') || t.includes('FLEX')) return 'TPU';
     if (t.includes('ASA')) return 'ASA';
+    if (t.includes('TRITAN')) return 'TRITAN';
+    if (t.includes('HIPS')) return 'HIPS';
+    if (t.includes('PA') || t.includes('NYLON')) return 'PA';
+    if (t.includes('PC')) return 'PC';
     return 'PLA';
   }
 
@@ -60,31 +71,48 @@ window.NFC = (function () {
     return `AH${matCode}${colorCode}-${num}`;
   }
 
-  // material do app → dados do filamento ACE
-  function fromMaterial(m, settings) {
-    const matKey = normMat(m.type);
-    const rgb = hexToRgb(m.color);
+  // material do app → dados de 1 rolo do filamento ACE
+  function fromMaterial(m) {
+    const mat = m || {};
+    const matKey = normMat(mat.type);
+    const rgb = hexToRgb(mat.color || mat.colorHex);
     const colorCode = nearestColorCode(rgb);
     const td = TEMP_DEFAULTS[matKey] || TEMP_DEFAULTS.PLA;
-    const total = (m.spoolWeight || 1000) * (m.spools || 1);
-    const weight = m.remainingG != null ? m.remainingG : total;
-    // comprimento (m) ≈ peso / densidade / área
-    const r = (m.diameter || 1.75) / 2;
-    const area = Math.PI * r * r; // mm²
-    const lenTotal = Math.round(((m.spoolWeight || 1000) / (m.density || 1.24)) / area);
-    const lenRem = Math.round((weight / (m.density || 1.24)) / area);
+
+    const spoolW = Math.max(50, Number(mat.spoolWeight) || 1000);
+    const spools = mat.spools != null ? Math.max(0, Number(mat.spools) || 0) : 1;
+    const totalAll = spoolW * spools;
+    const remAll = (mat.remainingG !== '' && mat.remainingG != null && Number.isFinite(Number(mat.remainingG)))
+      ? Math.max(0, Number(mat.remainingG))
+      : totalAll;
+    // Uma tag representa 1 carretel físico (nunca ultrapassa spoolW)
+    const spoolRem = remAll <= 0 ? 0 : (remAll % spoolW === 0 ? spoolW : Math.min(spoolW, remAll % spoolW));
+
+    const dens = Math.max(0.1, Number(mat.density) || 1.24);
+    const diam = Math.max(0.1, Number(mat.diameter) || 1.75);
+    const r = diam / 2;
+    const area = Math.PI * r * r;
+    const lenTotal = Math.round((spoolW / dens) / area);
+    const lenRem = Math.round((spoolRem / dens) / area);
+
     return {
-      brand: (m.brand && m.brand.trim()) ? m.brand.trim().slice(0, 4).toUpperCase() : 'AC',
+      brand: (mat.brand && mat.brand.trim()) ? mat.brand.trim().slice(0, 4).toUpperCase() : 'AC',
       material: matKey,
       color: { r: rgb[0], g: rgb[1], b: rgb[2] },
       colorCode,
-      extruder: { min: m.extMin || td.ext[0], max: m.extMax || td.ext[1] },
-      bed: { min: m.bedMin || td.bed[0], max: m.bedMax || td.bed[1] },
-      diameter: Math.round((m.diameter || 1.75) * 100),
+      extruder: {
+        min: mat.extMin != null && mat.extMin !== '' ? Number(mat.extMin) : td.ext[0],
+        max: mat.extMax != null && mat.extMax !== '' ? Number(mat.extMax) : td.ext[1],
+      },
+      bed: {
+        min: mat.bedMin != null && mat.bedMin !== '' ? Number(mat.bedMin) : td.bed[0],
+        max: mat.bedMax != null && mat.bedMax !== '' ? Number(mat.bedMax) : td.bed[1],
+      },
+      diameter: Math.round(diam * 100),
       totalLength: lenTotal,
-      remainingLength: lenRem,
-      weight: Math.round(m.spoolWeight || 1000),
-      sku: m.sku || generateSKU(m.type, colorCode),
+      remainingLength: Math.min(lenTotal, lenRem),
+      weight: Math.round(spoolW),
+      sku: mat.sku || generateSKU(mat.type, colorCode),
     };
   }
 
@@ -96,8 +124,8 @@ window.NFC = (function () {
     pages[6] = skuBytes.slice(4, 8);
     pages[7] = skuBytes.slice(8, 12);
     pages[8] = [0, 0, 0, 0];
-    pages[10] = padASCII(data.brand.substring(0, 4), 4);
-    pages[15] = padASCII(data.material.substring(0, 4), 4);
+    pages[10] = padASCII(String(data.brand || 'AC').substring(0, 4), 4);
+    pages[15] = padASCII(String(data.material || 'PLA').substring(0, 4), 4);
     pages[20] = [0xFF, data.color.r, data.color.g, data.color.b];
     pages[24] = [...toLE16(data.extruder.min), ...toLE16(data.extruder.max)];
     pages[29] = [...toLE16(data.bed.min), ...toLE16(data.bed.max)];
@@ -124,7 +152,6 @@ window.NFC = (function () {
     }));
   }
 
-  // dump completo (páginas 4-31, incluindo as ignoradas como zeros) p/ .bin / leitores
   function fullHexDump(pages) {
     const buf = serializeBytes(pages);
     const lines = [];
@@ -140,30 +167,36 @@ window.NFC = (function () {
     return typeof window !== 'undefined' && 'NDEFReader' in window;
   }
 
-  // ---- camada de FORMATOS ----
   function colorHex(data) {
-    return [data.color.r, data.color.g, data.color.b].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('');
+    return [data.color.r, data.color.g, data.color.b].map(x => Math.max(0, Math.min(255, Number(x) || 0)).toString(16).padStart(2, '0').toUpperCase()).join('');
   }
-  // contexto de placeholders p/ templates custom
+
   function ctx(data, name) {
     return {
       name: name || data.material, sku: data.sku, brand: data.brand, material: data.material,
       colorHex: colorHex(data), colorR: data.color.r, colorG: data.color.g, colorB: data.color.b,
-      extMin: data.extruder.min, extMax: data.extruder.max, bedMin: data.bed.min, bedMax: data.bed.max,
-      diameter: (data.diameter / 100).toFixed(2), weightG: data.weight, lengthM: data.totalLength,
+      extMin: Number(data.extruder.min) || 0, extMax: Number(data.extruder.max) || 0,
+      bedMin: Number(data.bed.min) || 0, bedMax: Number(data.bed.max) || 0,
+      diameter: ((Number(data.diameter) || 175) / 100).toFixed(2),
+      weightG: Number(data.weight) || 0, lengthM: Number(data.totalLength) || 0,
     };
   }
+
   function renderTpl(tpl, c) {
-    return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in c ? c[k] : m));
+    return String(tpl).replace(/\{(\w+)\}/g, (m, k) => {
+      if (!(k in c)) return m;
+      const val = c[k];
+      if (typeof val === 'number') return String(val);
+      return JSON.stringify(String(val)).slice(1, -1);
+    });
   }
 
   const PLACEHOLDERS = ['name', 'sku', 'brand', 'material', 'colorHex', 'colorR', 'colorG', 'colorB', 'extMin', 'extMax', 'bedMin', 'bedMax', 'diameter', 'weightG', 'lengthM'];
 
-  // formatos embutidos
   const BUILTINS = [
     { id: 'ace', name: 'Anycubic ACE (v2)', kind: 'binary', builtin: true },
     { id: 'openspool', name: 'OpenSpool (NDEF)', kind: 'json', builtin: true },
-    { id: 'generic', name: 'JSON genérico (NDEF)', kind: 'json', builtin: true },
+    { id: 'generic', name: 'JSON (NDEF)', kind: 'json', builtin: true },
   ];
 
   function allFormats(custom) {
@@ -173,7 +206,6 @@ window.NFC = (function () {
     return allFormats(custom).find(f => f.id === id) || BUILTINS[0];
   }
 
-  // gera a saída conforme o formato escolhido
   function buildOutput(fmt, data, name) {
     if (!fmt || fmt.kind === 'binary' || fmt.id === 'ace') {
       const pages = buildACETag(data);
@@ -182,22 +214,30 @@ window.NFC = (function () {
     const c = ctx(data, name);
     let obj;
     if (fmt.id === 'openspool') {
-      obj = { version: '1.0', protocol: 'openspool', type: data.material, color_hex: colorHex(data),
-        brand: data.brand === 'AC' ? 'Generic' : data.brand, min_temp: data.extruder.min, max_temp: data.extruder.max };
+      obj = {
+        version: '1.0', protocol: 'openspool', type: data.material, color_hex: colorHex(data),
+        brand: data.brand === 'AC' ? 'Generic' : data.brand,
+        min_temp: Number(data.extruder.min) || 0, max_temp: Number(data.extruder.max) || 0,
+      };
     } else if (fmt.template) {
-      // custom: template é JSON com placeholders
-      try { obj = JSON.parse(renderTpl(fmt.template, c)); }
-      catch (e) { return { kind: 'json', error: 'JSON inválido no template', text: renderTpl(fmt.template, c) }; }
+      const rendered = renderTpl(fmt.template, c);
+      try { obj = JSON.parse(rendered); }
+      catch { return { kind: 'json', error: 'JSON inválido no template', text: rendered }; }
     } else {
-      // generic
-      obj = { name: c.name, sku: data.sku, brand: data.brand, material: data.material, color: '#' + colorHex(data),
-        extruder: [data.extruder.min, data.extruder.max], bed: [data.bed.min, data.bed.max],
-        diameter_mm: +(data.diameter / 100).toFixed(2), weight_g: data.weight, length_m: data.totalLength };
+      obj = {
+        name: c.name, sku: data.sku, brand: data.brand, material: data.material, color: '#' + colorHex(data),
+        extruder: [Number(data.extruder.min) || 0, Number(data.extruder.max) || 0],
+        bed: [Number(data.bed.min) || 0, Number(data.bed.max) || 0],
+        diameter_mm: +((Number(data.diameter) || 175) / 100).toFixed(2),
+        weight_g: Number(data.weight) || 0, length_m: Number(data.totalLength) || 0,
+      };
     }
-    const text = JSON.stringify(obj, null, 2);
-    return { kind: 'json', obj, text };
+    return { kind: 'json', obj, text: JSON.stringify(obj, null, 2) };
   }
 
-  return { fromMaterial, buildACETag, serializeBytes, pageRows, fullHexDump, generateSKU, normMat, hexToRgb, nearestColorCode, nfcSupported, TEMP_DEFAULTS, MAT_SKU,
-    allFormats, findFormat, buildOutput, colorHex, PLACEHOLDERS, BUILTINS };
+  return {
+    fromMaterial, buildACETag, serializeBytes, pageRows, fullHexDump, generateSKU,
+    normMat, hexToRgb, nearestColorCode, nfcSupported, TEMP_DEFAULTS, MAT_SKU,
+    allFormats, findFormat, buildOutput, colorHex, PLACEHOLDERS, BUILTINS,
+  };
 })();

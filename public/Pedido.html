@@ -2,11 +2,16 @@
 <html lang="pt-BR" data-theme="console">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HΦSTO — abrir pedido</title>
-  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <meta name="theme-color" content="#1a1206" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="module">
+    import('https://unpkg.com/three@0.170.0/build/three.module.min.js')
+      .then((THREE) => { window.THREE = THREE; window.dispatchEvent(new Event('hfsto:three-ready')); })
+      .catch(() => {});
+  </script>
   <style>
     /* ============================================================
        BALCÃO — "ABRIR PEDIDO" (público, sem login)
@@ -40,6 +45,7 @@
     /* ===== ASIDE — A MESA DE IMPRESSÃO ===== */
     .build-aside {
       position: relative; padding: 26px 26px 18px; display: flex; flex-direction: column; gap: 14px;
+      color: var(--hud-ink);
       background:
         radial-gradient(120% 80% at 50% 4%, oklch(from var(--accent) l c h / 0.07), transparent 58%),
         linear-gradient(var(--grid-line) 1px, transparent 1px),
@@ -52,46 +58,60 @@
     .brand-sq { width: 38px; height: 38px; border-radius: 2px; background: var(--accent); display: grid; place-items: center; flex: none; position: relative; }
     .brand-sq::after { content: ""; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid var(--accent); }
     .brand-sq img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
-    .brand-tt { font-family: var(--font-display); font-weight: 800; font-size: 16px; letter-spacing: -0.01em; text-transform: uppercase; line-height: 1; }
-    .brand-tt small { display: block; font-family: var(--font-mono); font-weight: 400; font-size: 8px; letter-spacing: 0.16em; color: var(--ink-3); text-transform: uppercase; margin-top: 5px; }
+    .brand-tt { font-family: var(--font-display); font-weight: 800; font-size: 16px; letter-spacing: -0.01em; text-transform: uppercase; line-height: 1; color: var(--hud-ink); }
+    .brand-tt small { display: block; font-family: var(--font-mono); font-weight: 400; font-size: 8px; letter-spacing: 0.16em; color: var(--hud-ink-2); text-transform: uppercase; margin-top: 5px; }
 
     /* janela da câmara */
     .bay {
-      position: relative; flex: 1; min-height: 268px; border: 1px solid var(--line);
+      position: relative; flex: 1; min-height: 268px; border: 1px solid var(--hud-line);
       border-radius: 2px; background:
         radial-gradient(80% 60% at 50% 100%, oklch(from var(--accent) l c h / 0.06), transparent 70%),
         oklch(from var(--readout-bg) calc(l - 0.02) c h);
       overflow: hidden; display: grid; place-items: center;
     }
-    .bay-tag { position: absolute; top: 8px; left: 9px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); display: flex; align-items: center; gap: 5px; z-index: 3; }
+    .bay-tag { position: absolute; top: 8px; left: 9px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hud-ink-2); display: flex; align-items: center; gap: 5px; z-index: 3; }
     .bay-tag .led { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 7px var(--accent); animation: blink 2s steps(1) infinite; }
     @keyframes blink { 50% { opacity: .3; } }
     .bay-pct { position: absolute; top: 8px; right: 9px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; color: var(--accent); font-weight: 700; z-index: 3; }
     .bay svg { width: 100%; height: 100%; overflow: visible; }
-    .bed-readout { position: absolute; bottom: 8px; left: 9px; right: 9px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; z-index: 3; }
+    .bed-readout { position: absolute; bottom: 8px; left: 9px; right: 9px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hud-ink-2); display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; z-index: 3; }
     .bed-readout b { color: var(--accent); font-weight: 700; }
 
     /* iso part styles */
-    .iso-frame path { fill: none; stroke: var(--line-2); stroke-width: 1.4; stroke-linecap: round; opacity: .6; }
-    .bed-top { fill: oklch(from var(--readout-bg) calc(l + 0.05) c h); stroke: var(--line-2); stroke-width: 1; }
-    .bed-side { stroke: var(--line); stroke-width: 1; }
-    .bed-side-l { fill: oklch(from var(--readout-bg) calc(l - 0.02) c h); }
-    .bed-side-r { fill: oklch(from var(--readout-bg) calc(l + 0.01) c h); }
-    .bed-grid { stroke: oklch(from var(--accent) l c h / 0.16); stroke-width: .7; }
-    .iso-layer path { stroke-width: .8; vector-effect: non-scaling-stroke; }
-    .iso-outline path { fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-    .head-rail { stroke: var(--line-2); stroke-width: 2; opacity: .55; }
-    .head-carriage { fill: var(--panel-head); stroke: var(--line-2); stroke-width: 1; }
-    .head-fan { fill: none; stroke: var(--accent); stroke-width: 1.3; }
-    .head-nozzle { fill: var(--line-2); stroke: var(--ink-3); stroke-width: .8; }
-    .head-tip { fill: var(--accent); }
-    .ghost-foot { fill: none; stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .5; }
+    .bay .iso-frame path { fill: none; stroke: var(--hud-line); stroke-width: 1.4; stroke-linecap: round; opacity: .6; }
+    .bay .bed-top { fill: oklch(from var(--readout-bg) calc(l + 0.05) c h); stroke: var(--hud-line); stroke-width: 1; }
+    .bay .bed-side { stroke: var(--hud-line); stroke-width: 1; }
+    .bay .bed-side-l { fill: oklch(from var(--readout-bg) calc(l - 0.02) c h); }
+    .bay .bed-side-r { fill: oklch(from var(--readout-bg) calc(l + 0.01) c h); }
+    .bay .bed-grid { stroke: oklch(from var(--accent) l c h / 0.16); stroke-width: .7; }
+    .bay .iso-layer path { stroke-width: .8; vector-effect: non-scaling-stroke; }
+    .bay .iso-outline path { fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .bay .head-rail { stroke: var(--hud-line); stroke-width: 2; opacity: .55; }
+    .bay .head-carriage { fill: #252019; stroke: var(--hud-line); stroke-width: 1; }
+    .bay .head-fan { fill: none; stroke: var(--accent); stroke-width: 1.3; }
+    .bay .head-nozzle { fill: var(--hud-line); stroke: var(--hud-ink-2); stroke-width: .8; }
+    .bay .head-tip { fill: var(--accent); }
+    .bay .ghost-foot { fill: none; stroke: var(--hud-ink-2); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .5; }
 
-    .aside-status { display: flex; align-items: center; gap: 9px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 12px; }
-    .aside-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; transition: .25s; }
+    .aside-status { display: flex; align-items: center; gap: 9px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hud-ink-2); border-top: 1px solid var(--hud-line); padding-top: 12px; }
+    .aside-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hud-ink-2); flex: none; transition: .25s; }
     .aside-status b { color: var(--accent); font-weight: 700; }
     .aside-status .spacer { flex: 1; }
-    .aside-status .ver { color: var(--ink-3); letter-spacing: 0.08em; }
+    .aside-status .ver { color: var(--hud-ink-2); letter-spacing: 0.08em; }
+    .mesh-stats { display: none; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--hud-line); border-radius: 4px; background: oklch(from var(--readout-bg) calc(l + 0.02) c h); font-family: var(--font-mono); font-size: 10px; color: var(--hud-ink-2); }
+    .mesh-stats.on { display: flex; }
+    .mesh-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mesh-badge { padding: 2px 7px; border-radius: 3px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; }
+    .mesh-badge.ok { background: var(--good-wash); color: var(--good); }
+    .mesh-badge.warn { background: var(--warn-wash, oklch(0.82 0.15 75 / 0.18)); color: var(--warn, #e5a93b); }
+    .swatch-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .swatch-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 5px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--paper); color: var(--ink-2); font-family: var(--font-mono); font-size: 10px; cursor: pointer; transition: border-color .12s, background .12s; }
+    .swatch-btn:hover, .swatch-btn.on { border-color: var(--accent); background: var(--accent-wash); color: var(--ink); }
+    .swatch-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid oklch(0 0 0 / 0.25); flex: none; }
+    .up-prog { display: none; flex-direction: column; gap: 4px; margin-top: 10px; }
+    .up-prog.on { display: flex; }
+    .up-track { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .up-bar { height: 100%; width: 0%; background: var(--accent); transition: width .12s linear; }
 
     /* ===== FORM ===== */
     .order-form { position: relative; padding: 30px clamp(24px, 3vw, 40px) 26px; display: flex; flex-direction: column; }
@@ -194,9 +214,18 @@
     .trow .tk { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); padding-top: 2px; }
     .trow .tv { text-align: right; font-weight: 600; }
     .trow .tv .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px; margin-right: 5px; }
-    .ticket-foot { padding: 14px 24px 22px; }
-    .ticket-foot .btn { width: 100%; }
-    .ticket-note { text-align: center; font-size: 11px; color: var(--ink-3); margin-top: 12px; }
+    .ticket-foot { padding: 14px 24px 22px; display: flex; flex-direction: column; gap: 8px; }
+    .ticket-foot .btn { width: 100%; justify-content: center; text-decoration: none; }
+    .ticket-note { text-align: center; font-size: 11px; color: var(--ink-3); margin-bottom: 4px; }
+    .field .control { position: relative; }
+    .field .control select, .field .control textarea {
+      width: 100%; background: transparent; border: none; color: var(--ink);
+      font: inherit; padding: 10px 12px; outline: none;
+    }
+    .field .control select { appearance: none; padding-right: 30px; cursor: pointer; }
+    .field .control .chev { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--ink-3); pointer-events: none; }
+    .field .control select option { background: var(--card); color: var(--ink); }
+    .field .control textarea { min-height: 68px; resize: vertical; line-height: 1.4; }
 
     .igniting { animation: flick .5s steps(2) 1; }
     @keyframes flick { 30% { filter: brightness(1.2); } 60% { filter: brightness(.93); } }
@@ -248,6 +277,7 @@
 
       /* Botão enviar */
       .btn-send { padding: 13px; }
+      .field .row2 { grid-template-columns: 1fr; }
 
       /* Ticket */
       .ticket-body { padding: 12px 18px 4px; }
@@ -277,12 +307,18 @@
       </div>
 
       <div class="bay">
-        <span class="bay-tag"><span class="led"></span>Chamber Cam · Live</span>
+        <span class="bay-tag"><span class="led"></span><span id="bayTagTxt">Chamber Cam · Live</span></span>
         <span class="bay-pct" id="bayPct">0%</span>
+        <div id="bay3d" style="position:absolute;inset:0;z-index:2;display:none;cursor:grab;"></div>
         <svg viewBox="-150 -250 300 380" id="bay" preserveAspectRatio="xMidYMax meet"></svg>
         <div class="bed-readout" id="bedReadout">
-          <span>BED <b>—</b></span><span>CAMADA <b id="roLayer">0.16mm</b></span><span>FILAMENTO <b id="roFil">—</b></span>
+          <span>BED <b id="roBed">—</b></span><span>CAMADA <b id="roLayer">0.16mm</b></span><span>FILAMENTO <b id="roFil">—</b></span>
         </div>
+      </div>
+
+      <div class="mesh-stats" id="meshStats">
+        <div class="mesh-row"><span>Dimensões <b id="msDims">—</b></span><span class="mesh-badge ok" id="msFit">—</span></div>
+        <div class="mesh-row"><span>Vol / Peso est. <b id="msVol">—</b></span><span id="msEst" style="color:var(--accent);font-weight:700;"></span></div>
       </div>
 
       <div class="aside-status">
@@ -311,11 +347,11 @@
         <div class="form-scroll">
           <!-- 1. contato -->
           <div class="field" id="f-name">
-            <label><span class="step-no">01</span> Seu nome <span class="seal">selado</span></label>
+            <label for="name"><span class="step-no">01</span> Seu nome <span class="seal">selado</span></label>
             <div class="control"><input type="text" id="name" autocomplete="name" placeholder="Como devemos te chamar?" /></div>
           </div>
           <div class="field" id="f-contact">
-            <label><span class="step-no">02</span> WhatsApp ou e-mail <span class="seal">selado</span></label>
+            <label for="contact"><span class="step-no">02</span> WhatsApp ou e-mail <span class="seal">selado</span></label>
             <div class="control"><input type="text" id="contact" autocomplete="tel" placeholder="(00) 90000-0000  ·  voce@email.com" /></div>
             <span class="hint">Como te avisamos quando o orçamento sair.</span>
           </div>
@@ -323,23 +359,23 @@
           <!-- 3. modelo -->
           <div class="field" id="f-model">
             <label><span class="step-no">03</span> Modelo 3D <span class="seal">selado</span></label>
-            <div class="model-tabs" id="modelTabs">
-              <button type="button" data-tab="file" class="on">
+            <div class="model-tabs" id="modelTabs" role="tablist">
+              <button type="button" data-tab="file" class="on" role="tab" aria-selected="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
-                Enviar STL
+                Enviar arquivo 3D
               </button>
-              <button type="button" data-tab="link">
+              <button type="button" data-tab="link" role="tab" aria-selected="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
                 Colar link
               </button>
             </div>
 
             <div id="paneFile">
-              <input type="file" id="fileInput" accept=".stl,.3mf,.obj,.step,.stp,.gcode,.zip" hidden />
-              <div class="dropzone" id="dropzone">
+              <input type="file" id="fileInput" accept=".stl,.3mf,.obj,.gcode,.zip" hidden />
+              <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Selecionar ou arrastar arquivo 3D">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5-5 5 5"/><path d="M12 5v12"/></svg>
                 <div class="dz-main">Arraste o arquivo aqui</div>
-                <div class="dz-sub">STL · 3MF · OBJ · STEP · até 50 MB</div>
+                <div class="dz-sub">STL · 3MF · OBJ · GCODE · ZIP · até 25 MB</div>
               </div>
               <div id="filePicked" style="display:none;"></div>
             </div>
@@ -350,16 +386,36 @@
             </div>
           </div>
 
-          <!-- 4. prazo -->
+          <!-- 4. prazo (opcional) -->
           <div class="field" id="f-deadline">
-            <label><span class="step-no">04</span> Prazo — até quando você precisa <span class="seal">selado</span></label>
+            <label for="deadline"><span class="step-no">04</span> Prazo — opcional <span class="seal">selado</span></label>
             <div class="control"><input type="date" id="deadline" /></div>
             <span class="hint" id="deadlineHint">Sem urgência? Deixe em branco e a gente combina.</span>
           </div>
 
-          <!-- 5. foco -->
+          <!-- 5. quantidade & material -->
+          <div class="field" id="f-specs">
+            <div class="row2">
+              <div class="field">
+                <label for="quantity"><span class="step-no">05</span> Quantidade</label>
+                <div class="control"><input type="number" id="quantity" min="1" max="9999" value="1" /></div>
+              </div>
+              <div class="field">
+                <label for="materialPref">Material preferido</label>
+                <div class="control">
+                  <select id="materialPref">
+                    <option value="">Indiferente (oficina escolhe)</option>
+                  </select>
+                  <span class="chev">▾</span>
+                </div>
+              </div>
+            </div>
+            <div class="swatch-list" id="colorSwatches"></div>
+          </div>
+
+          <!-- 6. foco -->
           <div class="field" id="f-focus">
-            <label><span class="step-no">05</span> Foco da peça <span class="seal">selado</span></label>
+            <label><span class="step-no">06</span> Foco da peça <span class="seal">selado</span></label>
             <div class="pick" id="focusPick">
               <button type="button" class="pick-card" data-focus="detail">
                 <span class="pc-check"><svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
@@ -378,9 +434,9 @@
             </div>
           </div>
 
-          <!-- 6. cor -->
+          <!-- 7. cor -->
           <div class="field" id="f-color">
-            <label><span class="step-no">06</span> Cor <span class="seal">selado</span></label>
+            <label><span class="step-no">07</span> Cor <span class="seal">selado</span></label>
             <div class="pick" id="colorPick">
               <button type="button" class="pick-card" data-color="mono">
                 <span class="pc-check"><svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
@@ -396,9 +452,41 @@
               </button>
             </div>
           </div>
+
+          <!-- 8. entrega -->
+          <div class="field" id="f-delivery">
+            <label><span class="step-no">08</span> Retirada ou entrega</label>
+            <div class="pick" id="deliveryPick">
+              <button type="button" class="pick-card on" data-deliv="retirada">
+                <span class="pc-check"><svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <span class="pc-t">Retirada</span>
+                <span class="pc-s">Retirar direto na oficina quando ficar pronto.</span>
+              </button>
+              <button type="button" class="pick-card" data-deliv="entrega">
+                <span class="pc-check"><svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <span class="pc-t">Entrega / Envio</span>
+                <span class="pc-s">Motoboy, Correios ou transportadora (frete no orçamento).</span>
+              </button>
+            </div>
+            <div id="addressWrap" style="display:none;margin-top:9px;">
+              <div class="control"><input type="text" id="address" placeholder="Rua, número, bairro, cidade / CEP" /></div>
+            </div>
+          </div>
+
+          <!-- 9. observações -->
+          <div class="field" id="f-notes">
+            <label for="notes"><span class="step-no">09</span> Observações (opcional)</label>
+            <div class="control"><textarea id="notes" placeholder="Medidas aproximadas, encaixe, cor específica ou detalhes..."></textarea></div>
+          </div>
         </div>
 
-        <div class="err" id="err">verifique os dados</div>
+        <div class="err" id="err" role="alert"></div>
+        <div class="up-prog" id="upProg">
+          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--ink-2);">
+            <span>Enviando arquivo 3D…</span><b id="upPct">0%</b>
+          </div>
+          <div class="up-track"><div class="up-bar" id="upBar"></div></div>
+        </div>
         <button type="submit" class="btn btn-primary btn-send" id="send">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
           <span id="sendTxt">Enviar pedido</span>
@@ -414,18 +502,21 @@
   </main>
 
   <!-- TICKET -->
-  <div class="ticket-scrim" id="ticketScrim">
+  <div class="ticket-scrim" id="ticketScrim" role="dialog" aria-modal="true" aria-labelledby="tkTitle">
     <div class="ticket">
       <div class="ticket-top">
         <div class="ok-mark"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
-        <h2>Pedido recebido</h2>
+        <h2 id="tkTitle">Pedido recebido</h2>
         <div class="os" id="tkOs">OS-0000</div>
       </div>
       <div class="ticket-perfs"><span></span><span></span><span></span><span></span><span></span><span></span></div>
       <div class="ticket-body" id="tkBody"></div>
       <div class="ticket-foot">
-        <div class="ticket-note">Seu pedido entrou na fila da oficina. Avisamos pelo contato informado.</div>
-        <button class="btn btn-ghost" id="tkNew" style="margin-top:14px;">Abrir outro pedido</button>
+        <div class="ticket-note">Seu pedido entrou na fila da oficina. Acompanhe o andamento pelo link abaixo.</div>
+        <a class="btn btn-primary" id="tkTrack" href="/acompanhar/">Acompanhar pedido ▸</a>
+        <a class="btn btn-subtle" id="tkWa" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Enviar no WhatsApp</a>
+        <button type="button" class="btn btn-ghost" id="tkCopy">Copiar código da OS</button>
+        <button type="button" class="btn btn-ghost" id="tkNew">Abrir outro pedido</button>
       </div>
     </div>
   </div>
@@ -436,35 +527,131 @@
     const $ = (id) => document.getElementById(id);
     const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
-    /* ---------- tema ---------- */
+    /* ---------- tema + acento ---------- */
     const sw = $('themeSwitch');
-    const savedTheme = localStorage.getItem('calc3d_theme') || 'console';
+    let savedTheme = 'console';
+    let savedAccent = null;
+    try {
+      savedTheme = localStorage.getItem('calc3d_theme') || 'console';
+      savedAccent = localStorage.getItem('calc3d_accent');
+    } catch {}
     document.documentElement.setAttribute('data-theme', savedTheme);
+    if (savedAccent && /^#[0-9a-fA-F]{6}$/.test(savedAccent)) {
+      const r = parseInt(savedAccent.slice(1,3),16), g = parseInt(savedAccent.slice(3,5),16), bl = parseInt(savedAccent.slice(5,7),16);
+      const lum = (0.299*r + 0.587*g + 0.114*bl) / 255;
+      document.documentElement.style.setProperty('--accent', savedAccent);
+      document.documentElement.style.setProperty('--accent-ink', lum > 0.58 ? '#18130a' : '#f8f5ef');
+    }
     sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === savedTheme));
     sw.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       document.documentElement.setAttribute('data-theme', b.dataset.t);
-      localStorage.setItem('calc3d_theme', b.dataset.t);
+      document.documentElement.style.removeProperty('--accent');
+      document.documentElement.style.removeProperty('--accent-ink');
+      try { localStorage.setItem('calc3d_theme', b.dataset.t); } catch {}
       sw.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
       drawBay();
     });
 
+    function localYmd(d = new Date()) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
     /* ---------- estado do pedido ---------- */
     let tick = 0, shapeSeed = Math.floor(Math.random()*99999);
     let gcodeModel = null; // preenchido quando o arquivo for .gcode
-    let stlModel   = null; // preenchido quando o arquivo for .stl
-    const state = { name:'', contact:'', modelMode:'file', file:null, fileData:null, link:'', deadline:'', focus:'', color:'' };
+    let stlModel   = null; // preenchido quando o arquivo for .stl/.obj/.3mf
+    let submitting = false;
+    let catalogMeta = { colors: [], maxBed: { x: 250, y: 250, z: 250 }, estimateEnabled: false, estRatePerGram: 0.28, estMinPrice: 15, contactWhats: '', currency: 'BRL' };
+    let activeSwatchColor = '';
+    const state = {
+      name:'', contact:'', modelMode:'file', file:null, rawFile:null, link:'',
+      deadline:'', quantity:1, materialPref:'', focus:'', color:'',
+      deliveryMode:'retirada', address:'', notes:''
+    };
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const qItem = urlParams.get('item');
+    const qMat = urlParams.get('mat');
+    if (qItem && $('notes')) {
+      $('notes').value = `Peça do catálogo: ${qItem}`;
+      state.notes = $('notes').value;
+    }
+
+    function syncMaterialSelection(label) {
+      const sel = $('materialPref');
+      if (sel && sel.value !== label) sel.value = label;
+      state.materialPref = label;
+      const found = (catalogMeta.colors || []).find(c => [c.type, c.name].filter(Boolean).join(' · ') === label);
+      activeSwatchColor = found ? found.color : '';
+      document.querySelectorAll('#colorSwatches .swatch-btn').forEach(btn => {
+        btn.classList.toggle('on', btn.dataset.label === label);
+      });
+      if ($('roFil') && label) $('roFil').textContent = label;
+      if (typeof window.__hfstoUpdate3dColor === 'function') window.__hfstoUpdate3dColor(activeSwatchColor);
+      refreshMeshStats();
+    }
+
+    /* ---------- catálogo público de materiais + cama + swatches ---------- */
+    fetch('/api/public/catalog')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!data) return;
+        if (data.maxBed) catalogMeta.maxBed = data.maxBed;
+        if (data.estimateEnabled != null) catalogMeta.estimateEnabled = !!data.estimateEnabled;
+        if (data.estRatePerGram) catalogMeta.estRatePerGram = Number(data.estRatePerGram);
+        if (data.estMinPrice != null) catalogMeta.estMinPrice = Number(data.estMinPrice);
+        if (data.contactWhats) catalogMeta.contactWhats = data.contactWhats;
+        if (data.currency) catalogMeta.currency = data.currency;
+        if ($('roBed')) $('roBed').textContent = `${catalogMeta.maxBed.x}×${catalogMeta.maxBed.y}mm`;
+
+        const mats = Array.isArray(data.colors) ? data.colors : [];
+        catalogMeta.colors = mats;
+        const sel = $('materialPref');
+        const swWrap = $('colorSwatches');
+        if (!sel || !mats.length) return;
+        const seen = new Set();
+        for (const m of mats) {
+          const label = [m.type, m.colorName || m.name].filter(Boolean).join(' · ');
+          if (!label || seen.has(label.toLowerCase())) continue;
+          seen.add(label.toLowerCase());
+          const opt = document.createElement('option');
+          opt.value = label;
+          opt.textContent = label;
+          sel.appendChild(opt);
+          if (swWrap) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'swatch-btn';
+            btn.dataset.label = label;
+            btn.innerHTML = `<span class="swatch-dot" style="background:${esc(m.color || '#E8A33B')};"></span><span>${esc(m.name || m.type)}</span>`;
+            btn.addEventListener('click', () => {
+              syncMaterialSelection(state.materialPref === label ? '' : label);
+            });
+            swWrap.appendChild(btn);
+          }
+        }
+        if (qMat) {
+          const match = [...sel.options].find(o => o.value.toLowerCase().includes(qMat.toLowerCase()));
+          if (match) syncMaterialSelection(match.value);
+        }
+      })
+      .catch(() => {});
 
     /* ---------- validação ---------- */
-    const emailOk = v => /.+@.+\..+/.test(v);
+    const emailOk = v => /^\S+@\S+\.\S+$/.test(v);
     const phoneOk = v => (v.replace(/\D/g,'').length >= 8);
     const contactOk = v => emailOk(v.trim()) || phoneOk(v);
+    const deadlinePast = v => !!v && v < localYmd();
     function checks() {
       return {
         name: state.name.trim().length >= 2,
         contact: contactOk(state.contact),
-        model: state.modelMode === 'file' ? !!state.file : (state.link.trim().length > 4 && /\./.test(state.link)),
-        deadline: !!state.deadline,
+        model: state.modelMode === 'file' ? !!state.rawFile : (state.link.trim().length > 4 && /\./.test(state.link)),
+        deadline: !state.deadline || !deadlinePast(state.deadline),
         focus: !!state.focus,
         color: !!state.color,
       };
@@ -676,14 +863,23 @@
        ============================================================ */
     function parseStl(buffer) {
       const MAX_TRIS = 2500;
+      const MAX_WEBGL_TRIS = 65000;
       const bytes = new Uint8Array(buffer);
       const triangles = [];
+      const posList = [];
+      let signedVol6 = 0;
       let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9,minz=1e9,maxz=-1e9;
+      const addTri = (nx, ny, nz, v0, v1, v2) => {
+        if (posList.length < MAX_WEBGL_TRIS * 9) {
+          posList.push(v0[0],v0[1],v0[2], v1[0],v1[1],v1[2], v2[0],v2[1],v2[2]);
+        }
+        signedVol6 += v0[0]*(v1[1]*v2[2]-v2[1]*v1[2]) - v1[0]*(v0[1]*v2[2]-v2[1]*v0[2]) + v2[0]*(v0[1]*v1[2]-v1[1]*v0[2]);
+        triangles.push({ n:[nx,ny,nz], v:[v0,v1,v2] });
+      };
 
-      // Detecta ASCII vs binário: STL binário real tem tamanho = 84 + count*50
       const view = new DataView(buffer);
       const binCount = buffer.byteLength >= 84 ? view.getUint32(80, true) : 0;
-      const head5 = String.fromCharCode(bytes[0],bytes[1],bytes[2],bytes[3],bytes[4]).toLowerCase();
+      const head5 = String.fromCharCode(bytes[0]||0,bytes[1]||0,bytes[2]||0,bytes[3]||0,bytes[4]||0).toLowerCase();
       const looksAscii = head5.startsWith('solid') && buffer.byteLength !== 84 + binCount * 50;
 
       if (looksAscii) {
@@ -701,15 +897,16 @@
             if(x<minx)minx=x; if(x>maxx)maxx=x; if(y<miny)miny=y;
             if(y>maxy)maxy=y; if(z<minz)minz=z; if(z>maxz)maxz=z;
           } else if (lc.startsWith('endfacet') && verts.length>=3) {
-            triangles.push({n:normal, v:[verts[0],verts[1],verts[2]]}); verts=[];
+            addTri(normal[0], normal[1], normal[2], verts[0], verts[1], verts[2]);
+            verts=[];
           }
         }
       } else {
-        // Binário: lê até MAX_TRIS×6 triângulos para sub-amostrar depois
-        const n = Math.min(binCount, MAX_TRIS * 6);
-        for (let i=0; i<n; i++) {
-          const off = 84 + i*50;
-          if (off+50 > buffer.byteLength) break;
+        const svgStride = binCount > MAX_TRIS ? Math.ceil(binCount / MAX_TRIS) : 1;
+        const glStride = binCount > MAX_WEBGL_TRIS ? Math.ceil(binCount / MAX_WEBGL_TRIS) : 1;
+        for (let i = 0; i < binCount; i += glStride) {
+          const off = 84 + i * 50;
+          if (off + 50 > buffer.byteLength) break;
           const nx=view.getFloat32(off,true), ny=view.getFloat32(off+4,true), nz=view.getFloat32(off+8,true);
           const v=[];
           for (let j=0; j<3; j++) {
@@ -719,16 +916,269 @@
             if(x<minx)minx=x; if(x>maxx)maxx=x; if(y<miny)miny=y;
             if(y>maxy)maxy=y; if(z<minz)minz=z; if(z>maxz)maxz=z;
           }
-          triangles.push({n:[nx,ny,nz], v});
+          if (posList.length < MAX_WEBGL_TRIS * 9) {
+            posList.push(v[0][0],v[0][1],v[0][2], v[1][0],v[1][1],v[1][2], v[2][0],v[2][1],v[2][2]);
+          }
+          signedVol6 += glStride * (v[0][0]*(v[1][1]*v[2][2]-v[2][1]*v[1][2]) - v[1][0]*(v[0][1]*v[2][2]-v[2][1]*v[0][2]) + v[2][0]*(v[0][1]*v[1][2]-v[1][1]*v[0][2]));
+          if ((i % svgStride) < glStride && triangles.length < MAX_TRIS) {
+            triangles.push({n:[nx,ny,nz], v});
+          }
         }
       }
 
-      if (!triangles.length) return null;
-      // Sub-amostragem uniforme se necessário
+      if (!posList.length) return null;
       const step = triangles.length > MAX_TRIS ? Math.ceil(triangles.length / MAX_TRIS) : 1;
       const tris = step > 1 ? triangles.filter((_,i) => i%step===0) : triangles;
-      return { tris, bounds:{minx,maxx,miny,maxy,minz,maxz}, total:triangles.length };
+      return {
+        tris,
+        positions: new Float32Array(posList),
+        bounds: { minx, maxx, miny, maxy, minz, maxz },
+        volumeCm3: Math.abs(signedVol6 / 6) / 1000,
+        total: Math.round(posList.length / 9),
+      };
     }
+
+    function parseObj(text) {
+      const verts = [];
+      const posList = [];
+      const triangles = [];
+      let signedVol6 = 0;
+      let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9,minz=1e9,maxz=-1e9;
+      for (const raw of String(text || '').split('\n')) {
+        const ln = raw.trim();
+        if (!ln || ln[0] === '#') continue;
+        if (ln.startsWith('v ')) {
+          const p = ln.split(/\s+/);
+          const x = +p[1], y = +p[2], z = +p[3];
+          if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+            verts.push([x, y, z]);
+            if(x<minx)minx=x; if(x>maxx)maxx=x; if(y<miny)miny=y;
+            if(y>maxy)maxy=y; if(z<minz)minz=z; if(z>maxz)maxz=z;
+          }
+        } else if (ln.startsWith('f ')) {
+          const p = ln.slice(2).trim().split(/\s+/);
+          const idx = p.map(tok => {
+            const rawIdx = parseInt(tok.split('/')[0], 10);
+            return rawIdx < 0 ? verts.length + rawIdx : rawIdx - 1;
+          }).filter(k => k >= 0 && k < verts.length);
+          for (let k = 1; k + 1 < idx.length; k++) {
+            const v0 = verts[idx[0]], v1 = verts[idx[k]], v2 = verts[idx[k + 1]];
+            posList.push(v0[0],v0[1],v0[2], v1[0],v1[1],v1[2], v2[0],v2[1],v2[2]);
+          }
+        }
+      }
+      if (!posList.length) return null;
+      signedVol6 = 0;
+      for (let i = 0; i < posList.length; i += 9) {
+        const x0=posList[i],y0=posList[i+1],z0=posList[i+2],x1=posList[i+3],y1=posList[i+4],z1=posList[i+5],x2=posList[i+6],y2=posList[i+7],z2=posList[i+8];
+        signedVol6 += x0*(y1*z2-y2*z1) - x1*(y0*z2-y2*z0) + x2*(y0*z1-y1*z0);
+        if (triangles.length < 2500) {
+          triangles.push({ n: [0, 0, 1], v: [[x0,y0,z0],[x1,y1,z1],[x2,y2,z2]] });
+        }
+      }
+      return {
+        tris: triangles,
+        positions: new Float32Array(posList),
+        bounds: { minx, maxx, miny, maxy, minz, maxz },
+        volumeCm3: Math.abs(signedVol6 / 6) / 1000,
+        total: posList.length / 9,
+      };
+    }
+
+    async function parse3mf(buffer) {
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer);
+      let off = 0;
+      let modelXml = '';
+      while (off + 30 <= bytes.length) {
+        if (view.getUint32(off, true) !== 0x04034b50) break;
+        const method = view.getUint16(off + 8, true);
+        const compSize = view.getUint32(off + 18, true);
+        const nameLen = view.getUint16(off + 26, true);
+        const extraLen = view.getUint16(off + 28, true);
+        const nameStart = off + 30;
+        const dataStart = nameStart + nameLen + extraLen;
+        const entryName = new TextDecoder('utf-8').decode(bytes.subarray(nameStart, nameStart + nameLen));
+        const compSlice = bytes.subarray(dataStart, dataStart + compSize);
+        if (/\.model$/i.test(entryName)) {
+          if (method === 0) {
+            modelXml = new TextDecoder('utf-8').decode(compSlice);
+            break;
+          } else if (method === 8 && typeof DecompressionStream === 'function') {
+            const ds = new DecompressionStream('deflate-raw');
+            const out = await new Response(new Blob([compSlice]).stream().pipeThrough(ds)).text();
+            modelXml = out;
+            break;
+          }
+        }
+        off = dataStart + (compSize || 0);
+        if (!compSize) break;
+      }
+      if (!modelXml) return null;
+      const verts = [];
+      for (const m of modelXml.matchAll(/<vertex\s+[^>]*x="([^"]+)"[^>]*y="([^"]+)"[^>]*z="([^"]+)"/gi)) {
+        verts.push([+m[1], +m[2], +m[3]]);
+      }
+      if (!verts.length) return null;
+      let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9,minz=1e9,maxz=-1e9;
+      for (const [x,y,z] of verts) {
+        if(x<minx)minx=x; if(x>maxx)maxx=x; if(y<miny)miny=y;
+        if(y>maxy)maxy=y; if(z<minz)minz=z; if(z>maxz)maxz=z;
+      }
+      const posList = [];
+      const triangles = [];
+      let signedVol6 = 0;
+      for (const m of modelXml.matchAll(/<triangle\s+[^>]*v1="(\d+)"[^>]*v2="(\d+)"[^>]*v3="(\d+)"/gi)) {
+        const v0 = verts[+m[1]], v1 = verts[+m[2]], v2 = verts[+m[3]];
+        if (!v0 || !v1 || !v2) continue;
+        posList.push(v0[0],v0[1],v0[2], v1[0],v1[1],v1[2], v2[0],v2[1],v2[2]);
+        signedVol6 += v0[0]*(v1[1]*v2[2]-v2[1]*v1[2]) - v1[0]*(v0[1]*v2[2]-v2[1]*v0[2]) + v2[0]*(v0[1]*v1[2]-v1[1]*v0[2]);
+        if (triangles.length < 2500) triangles.push({ n: [0,0,1], v: [v0,v1,v2] });
+      }
+      if (!posList.length) return null;
+      return {
+        tris: triangles,
+        positions: new Float32Array(posList),
+        bounds: { minx, maxx, miny, maxy, minz, maxz },
+        volumeCm3: Math.abs(signedVol6 / 6) / 1000,
+        total: posList.length / 9,
+      };
+    }
+
+    function refreshMeshStats() {
+      const box = $('meshStats');
+      if (!box) return;
+      if (!stlModel || !stlModel.bounds) {
+        box.classList.remove('on');
+        return;
+      }
+      box.classList.add('on');
+      const b = stlModel.bounds;
+      const sx = b.maxx - b.minx, sy = b.maxy - b.miny, sz = b.maxz - b.minz;
+      $('msDims').textContent = `${sx.toFixed(0)}×${sy.toFixed(0)}×${sz.toFixed(0)} mm`;
+      const vol = Math.max(0.1, Number(stlModel.volumeCm3) || (sx * sy * sz * 0.0002));
+      const estGrams = Math.max(1, Math.round(vol * 1.24 * 0.28));
+      $('msVol').textContent = `${vol.toFixed(1)} cm³ (~${estGrams}g)`;
+      const bed = catalogMeta.maxBed || { x: 250, y: 250, z: 250 };
+      const fits = sx <= bed.x && sy <= bed.y && sz <= bed.z;
+      const fitEl = $('msFit');
+      fitEl.textContent = fits ? `Cabe na mesa (${bed.x}×${bed.y})` : `Maior que a mesa (${bed.x}×${bed.y})`;
+      fitEl.className = 'mesh-badge ' + (fits ? 'ok' : 'warn');
+      if (catalogMeta.estimateEnabled) {
+        const qty = Math.max(1, Number(state.quantity) || 1);
+        const base = Math.max(catalogMeta.estMinPrice || 15, estGrams * (catalogMeta.estRatePerGram || 0.28)) * qty;
+        const lo = Math.round(base * 0.85), hi = Math.round(base * 1.25);
+        $('msEst').textContent = `Est. ~R$ ${lo}–${hi}`;
+      } else {
+        $('msEst').textContent = '';
+      }
+    }
+
+    /* ---------- Preview 3D WebGL interativo p/ Pedido.html ---------- */
+    let threeCtx = null;
+    function renderWebglMesh() {
+      const host = $('bay3d');
+      const svgEl = $('bay');
+      if (!host) return;
+      if (!stlModel || !stlModel.positions || !window.THREE) {
+        host.style.display = 'none';
+        if (svgEl) svgEl.style.display = '';
+        if ($('bayTagTxt')) $('bayTagTxt').textContent = 'Chamber Cam · Live';
+        return;
+      }
+      const THREE = window.THREE;
+      host.style.display = 'block';
+      if (svgEl) svgEl.style.display = 'none';
+      if ($('bayTagTxt')) $('bayTagTxt').textContent = 'Preview 3D · Arraste para girar';
+
+      if (!threeCtx) {
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        host.innerHTML = '';
+        host.appendChild(renderer.domElement);
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 5000);
+        scene.add(new THREE.HemisphereLight(0xfff4e0, 0x2a241d, 0.9));
+        const dir = new THREE.DirectionalLight(0xffffff, 1.05);
+        dir.position.set(1.2, 1.8, 1.5);
+        scene.add(dir);
+        const fill = new THREE.DirectionalLight(0xffe0b0, 0.45);
+        fill.position.set(-1.4, -0.5, 0.9);
+        scene.add(fill);
+
+        const meshGroup = new THREE.Group();
+        scene.add(meshGroup);
+        const bedHelper = new THREE.GridHelper(250, 10, 0x887755, 0x3b3328);
+        bedHelper.rotation.x = Math.PI / 2;
+        scene.add(bedHelper);
+
+        const ctrl = { yaw: 0.65, pitch: 0.95, zoom: 1.0, drag: false, lx: 0, ly: 0 };
+        const onDown = (e) => { ctrl.drag = true; ctrl.lx = e.clientX; ctrl.ly = e.clientY; host.style.cursor = 'grabbing'; };
+        const onMove = (e) => {
+          if (!ctrl.drag) return;
+          ctrl.yaw -= (e.clientX - ctrl.lx) * 0.012;
+          ctrl.pitch = Math.max(0.15, Math.min(2.6, ctrl.pitch - (e.clientY - ctrl.ly) * 0.01));
+          ctrl.lx = e.clientX; ctrl.ly = e.clientY;
+          drawFrame();
+        };
+        const onUp = () => { ctrl.drag = false; host.style.cursor = 'grab'; };
+        const onWheel = (e) => {
+          e.preventDefault();
+          ctrl.zoom = Math.max(0.45, Math.min(2.6, ctrl.zoom * (e.deltaY > 0 ? 1.1 : 0.9)));
+          drawFrame();
+        };
+        host.addEventListener('pointerdown', onDown);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        host.addEventListener('wheel', onWheel, { passive: false });
+
+        function drawFrame() {
+          if (!threeCtx || !stlModel) return;
+          const w = Math.max(120, host.clientWidth), h = Math.max(120, host.clientHeight);
+          renderer.setSize(w, h, false);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          const b = stlModel.bounds;
+          const r = Math.max(b.maxx-b.minx, b.maxy-b.miny, b.maxz-b.minz, 10) * 1.45 * ctrl.zoom;
+          camera.position.set(
+            r * Math.sin(ctrl.pitch) * Math.cos(ctrl.yaw),
+            r * Math.sin(ctrl.pitch) * Math.sin(ctrl.yaw),
+            r * Math.cos(ctrl.pitch) + (b.maxz - b.minz) * 0.35
+          );
+          camera.up.set(0, 0, 1);
+          camera.lookAt(0, 0, (b.maxz - b.minz) * 0.38);
+          renderer.render(scene, camera);
+        }
+
+        threeCtx = { renderer, scene, camera, meshGroup, bedHelper, ctrl, drawFrame, mat: null, geo: null };
+        window.addEventListener('resize', drawFrame);
+      }
+
+      if (threeCtx.geo) threeCtx.geo.dispose();
+      if (threeCtx.mat) threeCtx.mat.dispose();
+      threeCtx.meshGroup.clear();
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(stlModel.positions, 3));
+      geo.computeVertexNormals();
+      const b = stlModel.bounds;
+      geo.translate(-(b.minx + b.maxx) / 2, -(b.miny + b.maxy) / 2, -b.minz);
+
+      const col = activeSwatchColor || '#E8A33B';
+      const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.42, metalness: 0.08 });
+      const mesh = new THREE.Mesh(geo, mat);
+      threeCtx.meshGroup.add(mesh);
+      threeCtx.geo = geo;
+      threeCtx.mat = mat;
+      threeCtx.drawFrame();
+    }
+    window.__hfstoUpdate3dColor = (hex) => {
+      if (threeCtx && threeCtx.mat) {
+        threeCtx.mat.color.set(hex || '#E8A33B');
+        threeCtx.drawFrame();
+      }
+    };
+    window.addEventListener('hfsto:three-ready', () => { if (stlModel) renderWebglMesh(); });
 
     // Renderiza STL sombreado com rotação temporal — retorna topZ para o cabeçote
     function drawStlShape(frac, time) {
@@ -796,8 +1246,9 @@
 
     function drawBay() {
       const c = checks();
-      const done = Object.values(c).filter(Boolean).length;
-      const frac = done / 6;
+      const coreChecks = [c.name, c.contact, c.model, c.focus, c.color];
+      const done = coreChecks.filter(Boolean).length;
+      const frac = done / coreChecks.length;
       const maxH = 200;
       let topZ = frac * maxH;
       const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || 'orange';
@@ -909,7 +1360,7 @@
       $('f-name').classList.toggle('ok', c.name);
       $('f-contact').classList.toggle('ok', c.contact);
       $('f-model').classList.toggle('ok', c.model);
-      $('f-deadline').classList.toggle('ok', c.deadline);
+      $('f-deadline').classList.toggle('ok', !!state.deadline && c.deadline);
       $('f-focus').classList.toggle('ok', c.focus);
       $('f-color').classList.toggle('ok', c.color);
     }
@@ -919,23 +1370,33 @@
     $('name').addEventListener('input', e => { state.name = e.target.value; update(); });
     $('contact').addEventListener('input', e => { state.contact = e.target.value; update(); });
     $('link').addEventListener('input', e => { state.link = e.target.value; update(); });
+    $('quantity').addEventListener('input', e => { state.quantity = Math.max(1, Math.min(9999, parseInt(e.target.value, 10) || 1)); refreshMeshStats(); });
+    $('materialPref').addEventListener('change', e => { syncMaterialSelection(e.target.value); });
+    $('address').addEventListener('input', e => { state.address = e.target.value; });
+    $('notes').addEventListener('input', e => { state.notes = e.target.value; });
     $('deadline').addEventListener('input', e => {
       state.deadline = e.target.value;
       const h = $('deadlineHint');
       if (e.target.value) {
-        const d = Math.ceil((new Date(e.target.value) - new Date()) / 864e5);
-        h.textContent = d <= 0 ? 'Data no passado — confirme o prazo.' : d === 1 ? 'Faltam ~1 dia.' : `Faltam ~${d} dias.`;
+        const today = new Date(localYmd() + 'T00:00:00');
+        const target = new Date(e.target.value + 'T00:00:00');
+        const d = Math.round((target - today) / 864e5);
+        h.textContent = d < 0 ? 'Data no passado — escolha a partir de hoje ou deixe em branco.' : d === 0 ? 'Para hoje — vamos priorizar se possível.' : d === 1 ? 'Falta 1 dia.' : `Faltam ${d} dias.`;
       } else h.textContent = 'Sem urgência? Deixe em branco e a gente combina.';
       update();
     });
-    // limite mínimo = hoje
-    $('deadline').min = new Date().toISOString().slice(0,10);
+    // limite mínimo = hoje no fuso local (BRT)
+    $('deadline').min = localYmd();
 
     /* ---------- tabs modelo ---------- */
     $('modelTabs').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       state.modelMode = b.dataset.tab;
-      $('modelTabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      $('modelTabs').querySelectorAll('button').forEach(x => {
+        const active = x === b;
+        x.classList.toggle('on', active);
+        x.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
       $('paneFile').style.display = state.modelMode === 'file' ? '' : 'none';
       $('paneLink').style.display = state.modelMode === 'link' ? '' : 'none';
       update();
@@ -944,72 +1405,69 @@
     /* ---------- dropzone ---------- */
     const dz = $('dropzone'), fileInput = $('fileInput'), filePicked = $('filePicked');
     const fmtSize = b => b < 1024 ? b+' B' : b < 1048576 ? (b/1024).toFixed(1)+' KB' : (b/1048576).toFixed(1)+' MB';
-    const EMBED_LIMIT = 3.5 * 1048576; // guarda o arquivo p/ download se for < ~3.5MB
-    /* ┌─────────────────────────────────────────────────────────────────────┐
-       │ PROD ▸ UPLOAD DO ARQUIVO STL                                        │
-       │ No protótipo, o arquivo é lido como base64 (FileReader.readAsDataURL)│
-       │ e guardado embutido no pedido (localStorage), com limite de ~3.5MB. │
-       │ EM PRODUÇÃO, troque por upload real para object storage:            │
-       │   1. POST multipart do File para /api/uploads  (ou presigned URL    │
-       │      direto pro bucket S3/GCS/R2).                                  │
-       │   2. Guarde no pedido apenas { fileUrl, fileKey, name, size,        │
-       │      contentType } — NÃO o conteúdo. Remova o EMBED_LIMIT.          │
-       │   3. Mostre progresso de upload no lugar de "lendo...".             │
-       │ Veja a especificação completa em: Pedidos — Integração.html         │
-       └─────────────────────────────────────────────────────────────────────┘ */
+    const MAX_UPLOAD_BYTES = 25 * 1048576;
     function setFile(f) {
       gcodeModel = null;
       stlModel   = null;
+      refreshMeshStats();
+      renderWebglMesh();
+      if (f && f.size > MAX_UPLOAD_BYTES) {
+        fail('arquivo excede o limite de 25 MB');
+        fileInput.value = '';
+        return;
+      }
       state.file = f ? { name:f.name, size:f.size } : null;
-      state.fileData = null;
+      state.rawFile = f || null;
       if (f) {
         dz.style.display = 'none';
         filePicked.style.display = '';
         const isStl   = /\.stl$/i.test(f.name);
+        const isObj   = /\.obj$/i.test(f.name);
+        const is3mf   = /\.3mf$/i.test(f.name);
         const isGcode = /\.gcode$/i.test(f.name);
-        const note = isStl ? 'lendo stl…' : isGcode ? 'lendo gcode…' : f.size <= EMBED_LIMIT ? 'lendo...' : 'grande — não será guardado p/ download';
+        const note = (isStl || isObj || is3mf) ? 'analisando malha 3D…' : isGcode ? 'lendo gcode…' : 'pronto p/ envio direto';
         filePicked.innerHTML = `<div class="dz-file"><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg></span><div class="fn"><b>${esc(f.name)}</b><span id="dzNote">${esc(fmtSize(f.size))} · ${esc(note)}</span></div><button type="button" class="rm" id="rmFile" aria-label="Remover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>`;
         $('rmFile').addEventListener('click', () => { setFile(null); fileInput.value=''; update(); });
-        if (isStl) {
-          // Lê como ArrayBuffer para parser binário/ASCII
-          const rdr = new FileReader();
-          rdr.onload = (e) => {
-            stlModel = parseStl(e.target.result);
-            const n = $('dzNote');
-            if (stlModel) {
-              const b = stlModel.bounds;
-              if (n) n.textContent = fmtSize(f.size) + ` · ${(b.maxx-b.minx).toFixed(0)}×${(b.maxy-b.miny).toFixed(0)}×${(b.maxz-b.minz).toFixed(0)} mm`;
-            } else {
-              if (n) n.textContent = fmtSize(f.size) + ' · formato não reconhecido';
-            }
-            update();
-          };
-          rdr.onerror = () => { const n=$('dzNote'); if(n) n.textContent=fmtSize(f.size)+' · erro ao ler'; };
-          rdr.readAsArrayBuffer(f);
-          // Também embutir para download se pequeno o suficiente
-          if (f.size <= EMBED_LIMIT) {
-            const fr = new FileReader();
-            fr.onload = () => { state.fileData = fr.result; };
-            fr.readAsDataURL(f);
+        const finishMesh = (mesh) => {
+          stlModel = mesh;
+          const n = $('dzNote');
+          if (stlModel && stlModel.bounds) {
+            const b = stlModel.bounds;
+            if (n) n.textContent = fmtSize(f.size) + ` · ${(b.maxx-b.minx).toFixed(0)}×${(b.maxy-b.miny).toFixed(0)}×${(b.maxz-b.minz).toFixed(0)} mm`;
+          } else if (n) {
+            n.textContent = fmtSize(f.size) + ' · pronto p/ envio';
           }
+          refreshMeshStats();
+          renderWebglMesh();
+          update();
+        };
+        if (isStl) {
+          const rdr = new FileReader();
+          rdr.onload = (e) => finishMesh(parseStl(e.target.result));
+          rdr.onerror = () => finishMesh(null);
+          rdr.readAsArrayBuffer(f);
+        } else if (isObj) {
+          const rdr = new FileReader();
+          rdr.onload = (e) => finishMesh(parseObj(e.target.result));
+          rdr.onerror = () => finishMesh(null);
+          rdr.readAsText(f, 'utf-8');
+        } else if (is3mf) {
+          const rdr = new FileReader();
+          rdr.onload = async (e) => { try { finishMesh(await parse3mf(e.target.result)); } catch { finishMesh(null); } };
+          rdr.onerror = () => finishMesh(null);
+          rdr.readAsArrayBuffer(f);
         } else if (isGcode) {
-          // Lê como texto para parsear camadas — G-code não é embutido no payload
           const rdr = new FileReader();
           rdr.onload = (e) => {
             gcodeModel = parseGcode(e.target.result);
             const n = $('dzNote');
             if (n) n.textContent = fmtSize(f.size) + (gcodeModel.totalLayers
               ? ' · ' + gcodeModel.totalLayers + ' camadas'
-              : ' · sem extrusão detectada');
+              : ' · pronto p/ envio');
             update();
           };
-          rdr.onerror = () => { const n = $('dzNote'); if (n) n.textContent = fmtSize(f.size) + ' · erro ao ler'; };
+          rdr.onerror = () => { const n = $('dzNote'); if (n) n.textContent = fmtSize(f.size) + ' · pronto p/ envio'; };
           rdr.readAsText(f, 'utf-8');
-        } else if (f.size <= EMBED_LIMIT) {
-          const fr = new FileReader();
-          fr.onload = () => { state.fileData = fr.result; const n = $('dzNote'); if (n) n.textContent = fmtSize(f.size) + ' · pronto p/ download'; };
-          fr.onerror = () => { const n = $('dzNote'); if (n) n.textContent = fmtSize(f.size) + ' · não foi possível ler'; };
-          fr.readAsDataURL(f);
         }
       } else {
         dz.style.display = '';
@@ -1018,6 +1476,8 @@
       }
     }
     dz.addEventListener('click', () => fileInput.click());
+    dz.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ticketScrim').classList.contains('on')) $('ticketScrim').classList.remove('on'); });
     fileInput.addEventListener('change', e => { if (e.target.files[0]) setFile(e.target.files[0]); update(); });
     ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
     ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
@@ -1039,8 +1499,16 @@
       update();
     });
 
+    /* ---------- entrega ---------- */
+    $('deliveryPick').addEventListener('click', e => {
+      const b = e.target.closest('.pick-card'); if (!b) return;
+      state.deliveryMode = b.dataset.deliv;
+      $('deliveryPick').querySelectorAll('.pick-card').forEach(x => x.classList.toggle('on', x === b));
+      $('addressWrap').style.display = state.deliveryMode === 'entrega' ? '' : 'none';
+    });
+
     /* ============================================================
-       SUBMIT → POST /api/orders + ticket de confirmação
+       SUBMIT → POST /api/orders/upload + POST /api/orders
        ============================================================ */
     const err = $('err'), deck = $('deck');
     function fail(msg) {
@@ -1050,47 +1518,88 @@
 
     $('orderForm').addEventListener('submit', async e => {
       e.preventDefault();
+      if (submitting) return;
       const c = checks();
       if (!c.name)     return fail('informe seu nome');
       if (!c.contact)  return fail('informe um WhatsApp ou e-mail válido');
       if (!c.model)    return fail(state.modelMode === 'file' ? 'envie o arquivo do modelo' : 'cole um link de modelo válido');
-      if (!c.deadline) return fail('escolha um prazo');
+      if (!c.deadline) return fail('escolha uma data a partir de hoje ou deixe o prazo em branco');
       if (!c.focus)    return fail('escolha o foco da peça');
       if (!c.color)    return fail('escolha a cor');
+      if (state.deliveryMode === 'entrega' && state.address.trim().length < 5) {
+        return fail('informe o endereço para entrega');
+      }
       err.classList.remove('on');
 
       const modelDesc = state.modelMode === 'file' ? state.file.name : state.link.trim();
       const focusLabel = state.focus === 'detail' ? 'Detalhe (0.08 mm)' : 'Função (0.28 mm)';
       const colorLabel = state.color === 'color' ? 'Colorido (a combinar)' : 'Cor única';
 
-      /* ┌─────────────────────────────────────────────────────────────────────┐
-         │ PROD ▸ UPLOAD DO ARQUIVO STL                                        │
-         │ Hoje: arquivo lido como base64 e enviado embutido (~3.5 MB max).    │
-         │ EM PRODUÇÃO:                                                        │
-         │   1. POST multipart para /api/uploads (ou presigned URL do bucket). │
-         │   2. Substitua model.data abaixo por { fileUrl, fileKey, name, size}│
-         │      e remova o base64 — o backend armazenará só a referência.      │
-         │   3. Adicione barra de progresso de upload no lugar de "Enviando…". │
-         └─────────────────────────────────────────────────────────────────────┘ */
-      const payload = {
-        name:     state.name.trim(),
-        contact:  state.contact.trim(),
-        deadline: state.deadline,
-        focus:    state.focus,
-        color:    state.color,
-        model: {
-          mode:  state.modelMode,
-          value: modelDesc,
-          data:  state.modelMode === 'file' ? state.fileData : null,
-          size:  state.modelMode === 'file' ? (state.file && state.file.size) : null,
-        },
-      };
-
+      submitting = true;
+      $('send').disabled = true;
       deck.classList.add('igniting');
-      $('sendTxt').textContent = 'Enviando…';
+      $('sendTxt').textContent = state.modelMode === 'file' ? 'Enviando arquivo…' : 'Enviando…';
       $('statTxt').textContent = 'NA FILA';
 
+      function uploadFileWithProgress(file) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          const prog = $('upProg'), bar = $('upBar'), pctEl = $('upPct');
+          if (prog) prog.classList.add('on');
+          if (bar) bar.style.width = '0%';
+          if (pctEl) pctEl.textContent = '0%';
+          xhr.open('POST', '/api/orders/upload');
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+          xhr.upload.onprogress = (ev) => {
+            if (!ev.lengthComputable) return;
+            const p = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+            if (bar) bar.style.width = p + '%';
+            if (pctEl) pctEl.textContent = p + '%';
+          };
+          xhr.onload = () => {
+            if (prog) prog.classList.remove('on');
+            let data = {};
+            try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+            if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+            else reject(new Error(data.error || 'falha ao enviar arquivo'));
+          };
+          xhr.onerror = () => {
+            if (prog) prog.classList.remove('on');
+            reject(new Error('erro de rede ao enviar arquivo'));
+          };
+          xhr.send(file);
+        });
+      }
+
       try {
+        let fileKey = null, uploadedSize = null;
+        if (state.modelMode === 'file' && state.rawFile) {
+          const upData = await uploadFileWithProgress(state.rawFile);
+          fileKey = upData.fileKey;
+          uploadedSize = upData.size;
+        }
+
+        $('sendTxt').textContent = 'Registrando pedido…';
+        const payload = {
+          name: state.name.trim(),
+          contact: state.contact.trim(),
+          deadline: state.deadline || '',
+          quantity: Math.max(1, parseInt($('quantity').value, 10) || 1),
+          materialPref: $('materialPref').value || '',
+          notes: state.notes.trim(),
+          deliveryMode: state.deliveryMode,
+          address: state.deliveryMode === 'entrega' ? state.address.trim() : '',
+          focus: state.focus,
+          color: state.color,
+          model: {
+            mode: state.modelMode,
+            value: modelDesc,
+            fileKey,
+            size: uploadedSize || (state.file && state.file.size) || null,
+          },
+        };
+
         const res = await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1098,55 +1607,72 @@
         });
         if (!res.ok) {
           const d = await res.json().catch(() => ({}));
-          deck.classList.remove('igniting');
-          $('sendTxt').textContent = 'Enviar pedido';
-          return fail(d.error || 'erro ao enviar — tente novamente');
+          throw new Error(d.error || 'erro ao enviar — tente novamente');
         }
         const { os } = await res.json();
         setTimeout(() => {
           showTicket(os, payload, colorLabel, focusLabel);
           deck.classList.remove('igniting');
           $('sendTxt').textContent = 'Enviar pedido';
-        }, 850);
-      } catch (_) {
+          $('send').disabled = false;
+          submitting = false;
+        }, 650);
+      } catch (errSend) {
         deck.classList.remove('igniting');
         $('sendTxt').textContent = 'Enviar pedido';
-        fail('sem conexão — tente novamente');
+        $('send').disabled = false;
+        submitting = false;
+        fail(errSend && errSend.message ? errSend.message : 'sem conexão — tente novamente');
       }
     });
 
     function showTicket(os, order, colorLabel, focusLabel) {
       $('tkOs').textContent = os;
+      $('tkTrack').href = '/acompanhar/' + encodeURIComponent(os);
+      const waBtn = $('tkWa');
+      if (waBtn) {
+        const digits = String(catalogMeta.contactWhats || '').replace(/\D/g, '');
+        if (digits) {
+          const full = digits.length <= 11 ? '55' + digits : digits;
+          const msg = encodeURIComponent(`Olá! Acabei de abrir o pedido ${os} (${order.model.value}) pela página de pedidos.`);
+          waBtn.href = `https://wa.me/${full}?text=${msg}`;
+          waBtn.style.display = '';
+        } else {
+          waBtn.style.display = 'none';
+        }
+      }
       const dl = order.deadline ? new Date(order.deadline + 'T00:00:00').toLocaleDateString('pt-BR') : 'a combinar';
       const swHtml = order.color === 'color' ? `<span class="sw sw-rainbow"></span>` : '';
+      const delivLabel = order.deliveryMode === 'entrega' ? 'Entrega' : 'Retirada na oficina';
       $('tkBody').innerHTML = `
         <div class="trow"><span class="tk">Cliente</span><span class="tv">${esc(order.name)}</span></div>
         <div class="trow"><span class="tk">Contato</span><span class="tv">${esc(order.contact)}</span></div>
         <div class="trow"><span class="tk">Modelo</span><span class="tv" style="max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(order.model.value)}</span></div>
+        <div class="trow"><span class="tk">Quantidade</span><span class="tv">${esc(order.quantity)}×${order.materialPref ? ' · ' + esc(order.materialPref) : ''}</span></div>
         <div class="trow"><span class="tk">Prazo</span><span class="tv">${esc(dl)}</span></div>
         <div class="trow"><span class="tk">Perfil</span><span class="tv">${esc(focusLabel)}</span></div>
-        <div class="trow"><span class="tk">Cor</span><span class="tv">${swHtml}${esc(colorLabel)}</span></div>`;
+        <div class="trow"><span class="tk">Cor</span><span class="tv">${swHtml}${esc(colorLabel)}</span></div>
+        <div class="trow"><span class="tk">Entrega</span><span class="tv">${esc(delivLabel)}</span></div>`;
       $('ticketScrim').classList.add('on');
     }
 
+    $('tkCopy').addEventListener('click', () => {
+      const osText = $('tkOs').textContent;
+      navigator.clipboard?.writeText(osText).catch(() => {});
+      $('tkCopy').textContent = 'Código copiado: ' + osText;
+      setTimeout(() => { $('tkCopy').textContent = 'Copiar código da OS'; }, 2200);
+    });
     $('tkNew').addEventListener('click', () => { window.location.reload(); });
     $('ticketScrim').addEventListener('click', e => { if (e.target === $('ticketScrim')) $('ticketScrim').classList.remove('on'); });
 
     drawBay();
 
-    /* morph contínuo + troca de personalidade (respeita reduced-motion) */
+    /* morph contínuo + troca de personalidade (respeita reduced-motion e aba oculta) */
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setInterval(() => { tick++; drawBay(); }, 90);
-      setInterval(() => { shapeSeed = Math.floor(Math.random()*99999); }, 4200);
+      setInterval(() => { if (!document.hidden) { tick++; drawBay(); } }, 90);
+      setInterval(() => { if (!document.hidden) shapeSeed = Math.floor(Math.random()*99999); }, 4200);
     }
   })();
   </script>
-
-  <template id="__bundler_thumbnail">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-      <rect width="100" height="100" fill="#E8A33B"/>
-      <g fill="#1a1206"><rect x="26" y="62" width="48" height="6"/><path d="M34 62 L40 40 L60 40 L66 62 Z" opacity="0.85"/><circle cx="50" cy="30" r="5"/></g>
-    </svg>
-  </template>
 </body>
 </html>

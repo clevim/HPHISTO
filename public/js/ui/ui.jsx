@@ -1,4 +1,4 @@
-/* UI primitives + ícones (linha, estilo técnico) */
+/* UI primitives, ícones, Toast/Confirm/Prompt in-app + acessibilidade */
 
 const ICONS = {
   anvil: 'M1.5 9.5 L7 7 L21.5 7 L21.5 10.5 L15.5 10.5 L13.5 13 L14 17 L18.5 17 L18.5 19.5 L5.5 19.5 L5.5 17 L10 17 L10.5 13 L5 10.5 Z',
@@ -29,6 +29,7 @@ const ICONS = {
   chevL: 'M15 18l-6-6 6-6',
   chevR: 'M9 18l6-6-6-6',
   play: 'M5 3l14 9-14 9V3z',
+  pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
   trend: 'M3 17l6-6 4 4 8-8M21 7h-6M21 7v6',
   alert: 'M12 2 2 20h20L12 2zM12 9v5M12 17h.01',
@@ -45,20 +46,26 @@ const ICONS = {
   user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8',
   restore: 'M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.4 2.6L3 8M3 4v4h4',
+  inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',
+  link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z',
+  truck: 'M1 3h15v13H1zM16 8h4l3 3v5h-7V8zM5.5 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  refresh: 'M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15',
+  menu: 'M3 12h18M3 6h18M3 18h18',
 };
 
 function Icon({ name, style, className }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
-      strokeLinecap="round" strokeLinejoin="round" style={style} className={className}>
+      strokeLinecap="round" strokeLinejoin="round" style={style} className={className} aria-hidden="true">
       <path d={ICONS[name] || ICONS.cube} />
     </svg>
   );
 }
 
-function Button({ variant = 'ghost', size, icon, children, ...rest }) {
+function Button({ variant = 'ghost', size, icon, children, type = 'button', ...rest }) {
   return (
-    <button className={`btn btn-${variant}${size ? ' btn-' + size : ''}`} {...rest}>
+    <button type={type} className={`btn btn-${variant}${size ? ' btn-' + size : ''}`} {...rest}>
       {icon && <Icon name={icon} />}{children}
     </button>
   );
@@ -73,36 +80,85 @@ function Field({ label, hint, children, htmlFor }) {
   );
 }
 
-function TextInput({ value, onChange, placeholder, mono, id }) {
+function TextInput({ value, onChange, placeholder, mono, id, type = 'text' }) {
   return (
     <div className="control">
-      <input id={id} className={mono ? 'mono' : ''} value={value ?? ''} placeholder={placeholder}
+      <input id={id} type={type} className={mono ? 'mono' : ''} value={value ?? ''} placeholder={placeholder}
         onChange={e => onChange(e.target.value)} />
     </div>
   );
 }
 
-function NumberInput({ value, onChange, affix, affixLeft, step, min, placeholder, id }) {
+function NumberInput({ value, onChange, affix, affixLeft, step, min, max, placeholder, id }) {
   const stp = step || 1;
+  const [focused, setFocused] = useState(false);
+  const [raw, setRaw] = useState(() => (value === 0 ? '0' : (value ?? '') + ''));
+
+  useEffect(() => {
+    if (!focused) setRaw(value === 0 ? '0' : (value ?? '') + '');
+  }, [value, focused]);
+
+  const clampNum = (nv) => {
+    let n = nv;
+    if (min != null && n < min) n = min;
+    if (max != null && n > max) n = max;
+    return Math.round(n * 1e6) / 1e6;
+  };
+
   const bump = (dir) => {
-    const cur = (value === '' || value == null) ? 0 : Number(value);
-    let nv = cur + dir * stp;
-    if (min != null && nv < min) nv = min;
-    nv = Math.round(nv * 1e6) / 1e6;
+    const cur = (value === '' || value == null || !Number.isFinite(Number(value))) ? 0 : Number(value);
+    const nv = clampNum(cur + dir * stp);
+    setRaw(String(nv));
     onChange(nv);
   };
+
+  const handleChange = (e) => {
+    const clean = e.target.value.replace(',', '.').replace(/[^0-9.\-]/g, '');
+    setRaw(clean);
+    if (clean === '' || clean === '-') {
+      onChange('');
+      return;
+    }
+    if (clean.endsWith('.') || clean === '-.') return;
+    const parsed = parseFloat(clean);
+    if (Number.isFinite(parsed)) onChange(parsed);
+  };
+
+  const handleBlur = () => {
+    setFocused(false);
+    if (raw === '' || raw === '-' || raw === '.') {
+      setRaw('');
+      onChange('');
+      return;
+    }
+    const parsed = parseFloat(raw);
+    if (!Number.isFinite(parsed)) {
+      setRaw('');
+      onChange('');
+      return;
+    }
+    const clamped = clampNum(parsed);
+    setRaw(String(clamped));
+    onChange(clamped);
+  };
+
   return (
     <div className="control has-stepper">
       {affixLeft && <span className="affix left">{affixLeft}</span>}
-      <input id={id} type="text" inputMode="decimal" className="mono"
-        value={value ?? ''} placeholder={placeholder}
-        onChange={e => {
-          const raw = e.target.value.replace(',', '.').replace(/[^0-9.\-]/g, '');
-          onChange(raw === '' || raw === '-' || raw === '.' ? '' : parseFloat(raw));
-        }} />
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        className="mono"
+        value={focused ? raw : (value === 0 ? '0' : (value ?? ''))}
+        placeholder={placeholder}
+        onFocus={() => { setFocused(true); setRaw(value === 0 ? '0' : (value ?? '') + ''); }}
+        onBlur={handleBlur}
+        onChange={handleChange}
+      />
       <span className="stepper">
-        <button type="button" tabIndex="-1" onClick={() => bump(1)} aria-label="+"><svg viewBox="0 0 10 6"><path d="M1 5l4-4 4 4" /></svg></button>
-        <button type="button" tabIndex="-1" onClick={() => bump(-1)} aria-label="−"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" /></svg></button>
+        <button type="button" tabIndex="-1" onClick={() => bump(1)} aria-label="Aumentar"><svg viewBox="0 0 10 6"><path d="M1 5l4-4 4 4" /></svg></button>
+        <button type="button" tabIndex="-1" onClick={() => bump(-1)} aria-label="Diminuir"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" /></svg></button>
       </span>
       {affix && <span className="affix">{affix}</span>}
     </div>
@@ -112,7 +168,7 @@ function NumberInput({ value, onChange, affix, affixLeft, step, min, placeholder
 function Select({ value, onChange, children, id }) {
   return (
     <div className="control">
-      <select id={id} value={value} onChange={e => onChange(e.target.value)}>{children}</select>
+      <select id={id} value={value ?? ''} onChange={e => onChange(e.target.value)}>{children}</select>
       <span className="chev"><Icon name="chevron" style={{ width: 15, height: 15 }} /></span>
     </div>
   );
@@ -120,9 +176,9 @@ function Select({ value, onChange, children, id }) {
 
 function Segmented({ value, onChange, options }) {
   return (
-    <div className="segmented">
+    <div className="segmented" role="group">
       {options.map(o => (
-        <button key={o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+        <button type="button" key={o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -132,25 +188,87 @@ function Segmented({ value, onChange, options }) {
 
 function Switch({ on, onChange, label }) {
   return (
-    <div className="pill-toggle" onClick={() => onChange(!on)}>
-      <div className={'switch' + (on ? ' on' : '')} />
+    <button
+      type="button"
+      role="switch"
+      aria-checked={!!on}
+      className="pill-toggle"
+      onClick={() => onChange(!on)}
+    >
+      <span className={'switch' + (on ? ' on' : '')} aria-hidden="true" />
       {label && <span style={{ fontSize: 13, fontWeight: 500 }}>{label}</span>}
-    </div>
+    </button>
   );
 }
 
-function Modal({ title, onClose, children, footer }) {
+function Modal({ title, onClose, children, footer, wide }) {
+  const titleId = useRef('mdl_' + Math.random().toString(36).slice(2, 8)).current;
+  const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    const prevFocus = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        const scrims = document.querySelectorAll('.modal-scrim');
+        if (scrims.length > 0 && dialogRef.current && scrims[scrims.length - 1] !== dialogRef.current.closest('.modal-scrim')) return;
+        e.stopPropagation();
+        onCloseRef.current && onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const scrims = document.querySelectorAll('.modal-scrim');
+        if (scrims.length > 0 && scrims[scrims.length - 1] !== dialogRef.current.closest('.modal-scrim')) return;
+        const focusables = [...dialogRef.current.querySelectorAll(
+          'button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), a[href], [tabindex]:not([tabindex="-1"])'
+        )].filter(el => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (!dialogRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+          } else if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    if (dialogRef.current) {
+      const target = dialogRef.current.querySelector(
+        'input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), button:not(.modal-close):not([disabled]):not([tabindex="-1"])'
+      );
+      if (target) target.focus();
+    }
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
+    };
   }, []);
+
   return (
     <div className="modal-scrim" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={e => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className={'modal' + (wide ? ' modal-wide' : '')}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onMouseDown={e => e.stopPropagation()}
+      >
         <div className="modal-head">
-          <h3>{title}</h3>
-          <Button variant="subtle" className="btn btn-subtle btn-icon" onClick={onClose}><Icon name="x" /></Button>
+          <h3 id={titleId}>{title}</h3>
+          <Button variant="subtle" className="btn btn-subtle btn-icon modal-close" aria-label="Fechar" onClick={onClose}><Icon name="x" /></Button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -161,10 +279,9 @@ function Modal({ title, onClose, children, footer }) {
 
 function SectionLabel({ children }) { return <div className="section-label">{children}</div>; }
 
-/* ActionButton — tecla de máquina tátil p/ ações de criação principais */
 function ActionButton({ icon = 'plus', children, sub, onClick, compact, outline }) {
   return (
-    <button className={'act-btn' + (compact ? ' compact' : '') + (outline ? ' outline' : '')} onClick={onClick}>
+    <button type="button" className={'act-btn' + (compact ? ' compact' : '') + (outline ? ' outline' : '')} onClick={onClick}>
       <span className="act-cap">
         <Icon name={icon} />
         <span className="act-plus"><Icon name="plus" /></span>
@@ -179,7 +296,6 @@ function ActionButton({ icon = 'plus', children, sub, onClick, compact, outline 
   );
 }
 
-/* Knob — botão giratório tátil (margem, ajustes). Arraste pra cima/baixo. */
 function describeArc(cx, cy, r, a0, a1) {
   const p = (a) => { const rad = a * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)]; };
   const [x0, y0] = p(a0), [x1, y1] = p(a1);
@@ -190,7 +306,7 @@ function describeArc(cx, cy, r, a0, a1) {
 function Knob({ value, min = 0, max = 100, step = 1, onChange, unit = '', label, size = 116, format }) {
   const v = Number(value) || 0;
   const clamp = (n) => Math.max(min, Math.min(max, n));
-  const t = (clamp(v) - min) / (max - min);
+  const t = (clamp(v) - min) / (max - min || 1);
   const A0 = 135, SWEEP = 270;
   const ang = A0 + t * SWEEP;
   const drag = useRef(null);
@@ -212,14 +328,42 @@ function Knob({ value, min = 0, max = 100, step = 1, onChange, unit = '', label,
   }, [min, max, step, onChange]);
 
   const start = (e) => { drag.current = { y: e.clientY, v }; document.body.style.cursor = 'ns-resize'; };
+  const onKey = (e) => {
+    let delta = 0;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') delta = step;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') delta = -step;
+    else if (e.key === 'PageUp') delta = step * 5;
+    else if (e.key === 'PageDown') delta = -step * 5;
+    else return;
+    e.preventDefault();
+    onChange(clamp(Math.round((v + delta) / step) * step));
+  };
+
   const C = 60, R = 44;
   const [px, py] = [C + (R - 7) * Math.cos(ang * Math.PI / 180), C + (R - 7) * Math.sin(ang * Math.PI / 180)];
   const ticks = [];
-  for (let i = 0; i <= 10; i++) { const a = (A0 + (i / 10) * SWEEP) * Math.PI / 180; ticks.push([C + (R + 5) * Math.cos(a), C + (R + 5) * Math.sin(a), C + (R + 9) * Math.cos(a), C + (R + 9) * Math.sin(a), i / 10 <= t]); }
+  for (let i = 0; i <= 10; i++) {
+    const a = (A0 + (i / 10) * SWEEP) * Math.PI / 180;
+    ticks.push([C + (R + 5) * Math.cos(a), C + (R + 5) * Math.sin(a), C + (R + 9) * Math.cos(a), C + (R + 9) * Math.sin(a), i / 10 <= t]);
+  }
 
   return (
     <div className="knob-wrap">
-      <svg width={size} height={size} viewBox="0 0 120 120" className="knob" onPointerDown={start} style={{ touchAction: 'none' }}>
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 120 120"
+        className="knob"
+        tabIndex={0}
+        role="slider"
+        aria-label={label || 'Controle rotativo'}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={clamp(v)}
+        onKeyDown={onKey}
+        onPointerDown={start}
+        style={{ touchAction: 'none' }}
+      >
         {ticks.map((k, i) => <line key={i} x1={k[0]} y1={k[1]} x2={k[2]} y2={k[3]} className={'knob-tick' + (k[4] ? ' on' : '')} />)}
         <path d={describeArc(C, C, R, A0, A0 + SWEEP)} className="knob-track" />
         <path d={describeArc(C, C, R, A0, ang)} className="knob-fill" />
@@ -235,4 +379,106 @@ function Knob({ value, min = 0, max = 100, step = 1, onChange, unit = '', label,
   );
 }
 
-Object.assign(window, { Icon, Button, Field, TextInput, NumberInput, Select, Segmented, Switch, Modal, SectionLabel, Knob, ActionButton, ICONS });
+// ── Sistema global de Toast + Confirm + Prompt in-app ────────────────────────
+const ToastCtx = createContext({
+  toast: () => {},
+  confirm: () => Promise.resolve(false),
+  prompt: () => Promise.resolve(null),
+});
+
+function ToastProvider({ children }) {
+  const [toasts, setToasts] = useState([]);
+  const [confirmState, setConfirmState] = useState(null);
+  const [promptState, setPromptState] = useState(null);
+  const [promptVal, setPromptVal] = useState('');
+
+  const pushToast = useCallback((msg, kind = 'info') => {
+    const id = 'tst_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    setToasts(arr => [...arr.slice(-3), { id, msg, kind }]);
+    setTimeout(() => setToasts(arr => arr.filter(x => x.id !== id)), 3400);
+  }, []);
+
+  const toast = useMemo(() => Object.assign(
+    (msg, kind) => pushToast(msg, kind),
+    {
+      ok: (msg) => pushToast(msg, 'ok'),
+      err: (msg) => pushToast(msg, 'err'),
+      info: (msg) => pushToast(msg, 'info'),
+    }
+  ), [pushToast]);
+
+  const confirm = useCallback((opts) => new Promise((resolve) => {
+    const cfg = typeof opts === 'string' ? { message: opts } : (opts || {});
+    setConfirmState({ ...cfg, resolve });
+  }), []);
+
+  const prompt = useCallback((opts) => new Promise((resolve) => {
+    const cfg = typeof opts === 'string' ? { label: opts } : (opts || {});
+    setPromptVal(cfg.defaultValue || '');
+    setPromptState({ ...cfg, resolve });
+  }), []);
+
+  const ctxVal = useMemo(() => ({ toast, confirm, prompt }), [toast, confirm, prompt]);
+
+  return (
+    <ToastCtx.Provider value={ctxVal}>
+      {children}
+
+      {toasts.length > 0 && (
+        <div className="toast-stack no-print" role="status" aria-live="polite">
+          {toasts.map(t => (
+            <div key={t.id} className={'forge-toast ' + t.kind}>
+              <Icon name={t.kind === 'ok' ? 'check' : t.kind === 'err' ? 'alert' : 'bolt'} />
+              <span>{t.msg}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {confirmState && (
+        <Modal
+          title={confirmState.title || 'Confirmar'}
+          onClose={() => { confirmState.resolve(false); setConfirmState(null); }}
+          footer={<>
+            <Button variant="subtle" onClick={() => { confirmState.resolve(false); setConfirmState(null); }}>
+              {confirmState.cancelText || 'Cancelar'}
+            </Button>
+            <Button variant={confirmState.danger ? 'danger' : 'primary'} icon="check"
+              onClick={() => { confirmState.resolve(true); setConfirmState(null); }}>
+              {confirmState.confirmText || 'Confirmar'}
+            </Button>
+          </>}
+        >
+          <p style={{ fontSize: 13.5, lineHeight: 1.5, color: 'var(--ink)' }}>{confirmState.message}</p>
+        </Modal>
+      )}
+
+      {promptState && (
+        <Modal
+          title={promptState.title || promptState.label || 'Editar'}
+          onClose={() => { promptState.resolve(null); setPromptState(null); }}
+          footer={<>
+            <Button variant="subtle" onClick={() => { promptState.resolve(null); setPromptState(null); }}>
+              {promptState.cancelText || 'Cancelar'}
+            </Button>
+            <Button variant="primary" icon="check" disabled={!promptVal.trim()}
+              onClick={() => { promptState.resolve(promptVal.trim()); setPromptState(null); }}>
+              {promptState.confirmText || 'Salvar'}
+            </Button>
+          </>}
+        >
+          <Field label={promptState.label}>
+            <TextInput value={promptVal} onChange={setPromptVal} placeholder={promptState.placeholder} />
+          </Field>
+        </Modal>
+      )}
+    </ToastCtx.Provider>
+  );
+}
+
+function useToast() { return useContext(ToastCtx); }
+
+Object.assign(window, {
+  Icon, Button, Field, TextInput, NumberInput, Select, Segmented, Switch,
+  Modal, SectionLabel, Knob, ActionButton, ICONS, ToastProvider, useToast,
+});
