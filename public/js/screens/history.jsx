@@ -32,7 +32,7 @@ function HistoryScreen({ onNavigate, flash }) {
   };
 
   return (
-    <div className="page" style={{ maxWidth: 1120 }}>
+    <div className="page">
       {flash && (
         <div className="card card-pad" style={{ marginBottom: 16, borderColor: 'var(--good)', background: 'var(--good-wash)', color: 'var(--ink)', display: 'flex', gap: 10, alignItems: 'center' }}>
           <Icon name="check" style={{ width: 18, height: 18, color: 'var(--good)' }} /> {t('saved_ok')}

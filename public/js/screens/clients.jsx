@@ -358,7 +358,7 @@ function ClientsScreen({ onNavigate }) {
   });
 
   return (
-    <div className="page" style={{ maxWidth: 1180 }}>
+    <div className="page">
       <div className="flex between flex-wrap" style={{ marginBottom: 18, alignItems: 'center', gap: 12 }}>
         <SectionLabel>{clients.length} {t('nav_clients').toLowerCase()}</SectionLabel>
         <div className="flex flex-wrap" style={{ gap: 10, alignItems: 'center' }}>

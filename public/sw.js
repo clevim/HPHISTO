@@ -1,5 +1,5 @@
 /* HΦSTO service worker — offline apenas para assets estáticos (nunca cacheia /api/* nem HTML autenticado) */
-const CACHE = 'hfsto-v6';
+const CACHE = 'hfsto-v7';
 const ASSETS = [
   './styles.css',
   './manifest.webmanifest',

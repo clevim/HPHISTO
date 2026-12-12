@@ -239,7 +239,7 @@ function CatalogScreen({ onNavigate, flash }) {
   };
 
   return (
-    <div className="page" style={{ maxWidth: 1120 }}>
+    <div className="page">
       {flash && <div className="flash-ok"><Icon name="check" /> {t('product_saved')}</div>}
       <div className="flex between flex-wrap" style={{ marginBottom: 18, gap: 10 }}>
         <SectionLabel>{store.catalog.length} {t('nav_catalog').toLowerCase()}</SectionLabel>

@@ -516,7 +516,7 @@ function OrdersScreen({ onNavigate }) {
   };
 
   return (
-    <div className="page" style={{ maxWidth: 1260 }}>
+    <div className="page">
       <div className="flex between flex-wrap" style={{ gap: 12, marginBottom: 16 }}>
         <div className="flex flex-wrap" style={{ gap: 8, alignItems: 'center' }}>
           <div style={{ width: 240 }}>

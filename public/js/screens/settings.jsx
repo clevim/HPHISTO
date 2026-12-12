@@ -10,9 +10,9 @@ function DeckPanel({ icon, title, code, children }) {
   );
 }
 
-function ReadoutField({ label, hint, children }) {
+function ReadoutField({ label, hint, wide, children }) {
   return (
-    <div className="readout-field">
+    <div className={'readout-field' + (wide ? ' rf-wide' : '')}>
       <label>{label}{hint && <span className="rf-hint">{hint}</span>}</label>
       <div className="rf-control">{children}</div>
     </div>
@@ -523,7 +523,7 @@ function SettingsScreen() {
             <button type="button" className={s.pricingMode === 'margin' ? 'on' : ''} onClick={() => up({ pricingMode: 'margin', defaultMargin: Math.min(85, Number(s.defaultMargin) || 40) })}>Margem s/ venda</button>
           </div>
         </div>
-        <ReadoutField label="Cupons promocionais">
+        <ReadoutField wide label="Cupons promocionais">
           <div className="stack" style={{ gap: 8 }}>
             <div className="flex flex-wrap" style={{ gap: 6 }}>
               {(s.coupons || []).map(c => (
@@ -533,7 +533,7 @@ function SettingsScreen() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap" style={{ gap: 6 }}>
+            <div className="rf-addrow">
               <TextInput value={newCoupon.code} onChange={v => setNewCoupon(c => ({ ...c, code: v }))} placeholder="CODIGO10" mono />
               <Select value={newCoupon.kind} onChange={v => setNewCoupon(c => ({ ...c, kind: v }))}>
                 <option value="pct">%</option>
@@ -546,7 +546,7 @@ function SettingsScreen() {
         </ReadoutField>
         <ReadoutField label="Urgência (%)" hint="adicional quando marcado"><NumberInput value={s.urgencyPct ?? 30} min={0} max={200} step={5} onChange={v => up({ urgencyPct: v })} affix="%" /></ReadoutField>
         <ReadoutField label="Embalagem padrão"><NumberInput value={s.defaultPackaging ?? 0} min={0} step={1} onChange={v => up({ defaultPackaging: v })} affixLeft={store.curSymbol()} /></ReadoutField>
-        <ReadoutField label="Descontos por lote">
+        <ReadoutField wide label="Descontos por lote">
           <div className="stack" style={{ gap: 6 }}>
             <div className="flex flex-wrap" style={{ gap: 6 }}>
               {(s.qtyDiscounts || []).map((qd, i) => (
@@ -556,7 +556,7 @@ function SettingsScreen() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap" style={{ gap: 6 }}>
+            <div className="rf-addrow">
               <NumberInput value={newDisc.minQty} min={2} step={5} onChange={v => setNewDisc(d => ({ ...d, minQty: v }))} affix="un" />
               <NumberInput value={newDisc.pct} min={1} max={90} step={1} onChange={v => setNewDisc(d => ({ ...d, pct: v }))} affix="%" />
               <Button variant="ghost" size="sm" icon="plus" onClick={() => {
@@ -567,7 +567,7 @@ function SettingsScreen() {
             </div>
           </div>
         </ReadoutField>
-        <ReadoutField label="Canais de venda">
+        <ReadoutField wide label="Canais de venda">
           <div className="stack" style={{ gap: 6 }}>
             <div className="flex flex-wrap" style={{ gap: 6 }}>
               {(s.channels || []).map((ch, idx) => (
@@ -577,7 +577,7 @@ function SettingsScreen() {
                 </span>
               ))}
             </div>
-            <div className="grid grid-3" style={{ gap: 6 }}>
+            <div className="rf-addrow">
               <TextInput value={newChannel.name} onChange={v => setNewChannel(c => ({ ...c, name: v }))} placeholder="Nome do canal" />
               <NumberInput value={newChannel.pct} min={0} max={90} step={0.5} onChange={v => setNewChannel(c => ({ ...c, pct: v }))} affix="% taxa" />
               <NumberInput value={newChannel.fixed} min={0} step={0.5} onChange={v => setNewChannel(c => ({ ...c, fixed: v }))} affixLeft={store.curSymbol()} />
@@ -601,7 +601,7 @@ function SettingsScreen() {
             </div>
           </div>
         </ReadoutField>
-        <ReadoutField label="Regimes tributários (NF)">
+        <ReadoutField wide label="Regimes tributários (NF)">
           <div className="stack" style={{ gap: 6 }}>
             <div className="flex flex-wrap" style={{ gap: 6 }}>
               {(s.taxes || []).map((tx, idx) => (
@@ -611,7 +611,7 @@ function SettingsScreen() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap" style={{ gap: 6 }}>
+            <div className="rf-addrow">
               <TextInput value={newTax.name} onChange={v => setNewTax(x => ({ ...x, name: v }))} placeholder="Ex: Simples 6%" />
               <NumberInput value={newTax.pct} min={0} max={50} step={0.5} onChange={v => setNewTax(x => ({ ...x, pct: v }))} affix="%" />
               <Button variant="ghost" size="sm" icon="plus" onClick={() => {
@@ -654,8 +654,8 @@ function SettingsScreen() {
             <button type="button" className={!s.publicEstimate ? 'on' : ''} onClick={() => up({ publicEstimate: false })}>OFF</button>
           </div>
         </div>
-        <ReadoutField label="Webhook de alertas" hint="Discord, ntfy.sh ou telegram://token@chatId">
-          <div className="flex flex-wrap" style={{ gap: 6 }}>
+        <ReadoutField wide label="Webhook de alertas" hint="Discord, ntfy.sh ou telegram://token@chatId">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 6, alignItems: 'center' }}>
             <TextInput value={s.notifyWebhookUrl || ''} onChange={v => up({ notifyWebhookUrl: v })} placeholder="https://discord.com/api/webhooks/..." mono />
             <Button variant="subtle" size="sm" icon="bolt" disabled={notifyTesting || !(s.notifyWebhookUrl || '').trim()} onClick={testNotify}>
               {notifyTesting ? 'Enviando...' : 'Testar alerta'}

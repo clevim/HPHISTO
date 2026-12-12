@@ -301,7 +301,7 @@ function ScheduleScreen({ newJobQuoteId, newJobOrder, onClearPreset, onNavigate 
   }
 
   return (
-    <div className="page" style={{ maxWidth: 1180 }}>
+    <div className="page">
       {moonLive && (
         <div className="card card-pad flex between flex-wrap" style={{ marginBottom: 14, gap: 12 }}>
           <div className="flex" style={{ gap: 10, alignItems: 'center' }}>

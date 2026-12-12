@@ -116,7 +116,7 @@ function PrintersScreen() {
   const activeIds = new Set(store.schedule.filter(j => j.status === 'printing').map(j => j.printerId));
 
   return (
-    <div className="page" style={{ maxWidth: 1120 }}>
+    <div className="page">
       <div className="flex between" style={{ marginBottom: 18 }}>
         <SectionLabel>{store.printers.length} {t('nav_printers').toLowerCase()}</SectionLabel>
         <span className="screen-hint mono">{t('add_hint_prn')}</span>
@@ -384,7 +384,7 @@ function MaterialsScreen() {
   }, [mkEnabled, mkPrinterId]);
 
   return (
-    <div className="page" style={{ maxWidth: 1180 }}>
+    <div className="page">
       <div className="flex between flex-wrap" style={{ marginBottom: 18, gap: 10 }}>
         <SectionLabel>{store.materials.length} {t('nav_materials').toLowerCase()}</SectionLabel>
         <div className="flex" style={{ gap: 10, alignItems: 'center' }}>

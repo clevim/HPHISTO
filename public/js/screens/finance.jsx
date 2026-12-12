@@ -155,7 +155,7 @@ function FinanceScreen({ onNavigate }) {
   const jobsWithEstimate = schedule.filter(j => (Number(j.hours) || 0) > 0 || (Number(j.grams) || 0) > 0);
 
   return (
-    <div className="page" style={{ maxWidth: 1180 }}>
+    <div className="page">
       <div className="flex between flex-wrap" style={{ gap: 12, marginBottom: 18 }}>
         <Segmented
           value={tab}

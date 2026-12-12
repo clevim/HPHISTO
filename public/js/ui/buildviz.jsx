@@ -111,6 +111,9 @@ function ChamberCanvas3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace || THREE.LinearSRGBColorSpace;
     host.innerHTML = '';
+    // setSize(..., false) não define o tamanho CSS: sem isso o canvas aparece no tamanho do
+    // buffer (largura × devicePixelRatio), empurra o contêiner e cresce em laço no celular
+    Object.assign(renderer.domElement.style, { display: 'block', width: '100%', height: '100%' });
     host.appendChild(renderer.domElement);
 
     const disposables = [];

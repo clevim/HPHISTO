@@ -10,6 +10,7 @@
 
 /* ---------- Theme tokens ---------- */
 :root {
+  color-scheme: dark;
   /* default = CONSOLE (escuro, âmbar) */
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.35);
   --shadow-md: 0 4px 14px oklch(0 0 0 / 0.4);
@@ -54,6 +55,7 @@
 }
 
 [data-theme="blueprint"] {
+  color-scheme: dark;
   --paper:        oklch(0.185 0.032 248);
   --paper-2:      oklch(0.22 0.036 248);
   --card:         oklch(0.22 0.036 248);
@@ -75,6 +77,7 @@
 }
 
 [data-theme="paper"] {
+  color-scheme: light;
   --paper:        oklch(0.96 0.009 90);
   --paper-2:      oklch(0.935 0.011 90);
   --card:         oklch(0.99 0.005 90);
@@ -259,7 +262,9 @@ h1,h2,h3,h4 { font-family: var(--font-display); font-weight: 700; letter-spacing
 
 .grid { display: grid; gap: 16px; }
 .grid-2 { grid-template-columns: 1fr 1fr; }
-.grid-calc { grid-template-columns: 1fr 380px; align-items: start; }
+.grid-calc { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+/* itens de grade não podem crescer além da coluna (canvas/gráficos medem o contêiner) */
+.grid > * { min-width: 0; }
 
 /* ---------- Fields ---------- */
 .field { display: flex; flex-direction: column; gap: 7px; }
@@ -316,6 +321,8 @@ select.bare { -webkit-appearance: none; appearance: none; }
 .control.has-stepper input { padding-left: 8px; padding-right: 6px; min-width: 4.5ch; }
 
 /* segmented */
+/* valores numéricos em linhas "rótulo … valor" não quebram (ex.: "− R$ 113,10") */
+.flex.between > .mono, .flex.between > b.mono { white-space: nowrap; }
 .segmented { display: inline-flex; background: var(--paper); border: 1px solid var(--line-2); border-radius: 2px; padding: 2px; gap: 2px; }
 .segmented button {
   padding: 7px 14px; border-radius: 1px; font-size: 11px; font-weight: 600; color: var(--ink-3);
@@ -337,6 +344,8 @@ select.bare { -webkit-appearance: none; appearance: none; }
 .btn-ghost:hover { background: var(--paper-2); border-color: var(--accent); color: var(--accent); }
 .btn-subtle { color: var(--ink-2); }
 .btn-subtle:hover { background: var(--paper-2); color: var(--ink); }
+input[type=month].btn { background: var(--paper); border: 1px solid var(--line-2); color: var(--ink); }
+input[type=month].btn::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
 .btn-danger { color: var(--danger); }
 .btn-danger:hover { background: oklch(from var(--danger) l c h / 0.14); }
 .btn-sm { padding: 6px 11px; font-size: 10px; }
@@ -1352,6 +1361,13 @@ input[type="range"]::-moz-range-thumb {
 .readout-field > label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; }
 .readout-field > label .rf-hint { font-size: 8.5px; color: var(--ink-3); text-transform: none; letter-spacing: 0; }
 .readout-field .rf-control { width: 150px; flex: none; }
+/* textos e seletores precisam de mais espaço que um número */
+.readout-field .rf-control:has(input[type="text"], input[type="email"], input[type="url"], select) { width: 260px; }
+/* campos de lista (cupons, canais, impostos...): rótulo em cima, controles na largura toda */
+.readout-field.rf-wide { flex-direction: column; align-items: stretch; gap: 8px; }
+.readout-field.rf-wide .rf-control { width: 100%; }
+.rf-addrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; align-items: stretch; }
+.rf-addrow > .btn { justify-self: start; align-self: center; }
 
 /* segmented físico (toggle de console) */
 .seg-phys { display: inline-flex; background: var(--readout-bg); border: 1px solid var(--hud-line); border-radius: 3px; padding: 3px; gap: 3px; }
@@ -1502,7 +1518,7 @@ input[type="range"]::-moz-range-thumb {
 
 
 @media (max-width: 920px) {
-  .grid-calc { grid-template-columns: 1fr; }
+  .grid-calc { grid-template-columns: minmax(0, 1fr); }
   .grid-2 { grid-template-columns: 1fr; }
   .page .grid[style*="360px"] { grid-template-columns: 1fr !important; }
   /* calculadora: câmara deixa de ser sticky quando empilha */
@@ -1553,7 +1569,11 @@ input[type="range"]::-moz-range-thumb {
   .orbit-launcher, .orbit-scrim { display: none !important; }
   .topbar-pills { display: none; }
   .dash-hero { padding-top: 72px; }
-  .dash-brand { top: 14px; left: 15px; }
+  .dash-brand { top: 14px; left: 15px; max-width: calc(100% - 175px); }
+  .dash-brand .brand-name { min-width: 0; }
+  /* abas segmentadas longas quebram linha em vez de sair da tela */
+  .segmented { display: flex; flex-wrap: wrap; max-width: 100%; }
+  .segmented button { flex: 1 1 auto; padding-left: 8px; padding-right: 8px; }
   .dash-top-actions { top: 14px; right: 15px; }
 }
 
@@ -1846,7 +1866,7 @@ input[type="range"]::-moz-range-thumb {
 .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .kpi {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 15px 17px; display: flex; flex-direction: column; justify-content: space-between;
+  padding: 15px 17px; display: flex; flex-direction: column; justify-content: flex-start;
   min-height: 106px; text-align: left; font-variant-numeric: tabular-nums;
   transition: border-color .14s, transform .14s;
 }
@@ -1885,7 +1905,8 @@ input[type="range"]::-moz-range-thumb {
 .restock-item .ri-buy svg { width: 11px; height: 11px; }
 .restock-item .ri-buy:hover { background: var(--accent-press); }
 @media (max-width: 760px) {
-  .kpi-row { grid-template-columns: repeat(2, 1fr); }
+  .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-row .kpi-label { min-height: 2.5em; }
   .dash-details .grid [style*="span 2"] { grid-column: auto !important; }
 }
 
@@ -2112,7 +2133,7 @@ input[type="range"]::-moz-range-thumb {
 .dash-list-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 6px; border-top: 1px solid var(--line); text-align: left; border-radius: 4px; transition: background .12s; }
 .dash-list-row:first-child { border-top: none; }
 .dash-list-row:hover { background: var(--paper-2); }
-.kpi-sub { font-size: 10.5px; color: var(--ink-3); margin-top: 6px; }
+.kpi-sub { font-size: 10.5px; color: var(--ink-3); margin-top: auto; padding-top: 6px; overflow-wrap: anywhere; }
 .kpi-new { display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; background: var(--accent-wash); color: var(--accent-press); border: 1px solid oklch(from var(--accent) l c h / 0.4); border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: middle; }
 .skel-card { border-radius: var(--radius); background: linear-gradient(90deg, var(--card), var(--paper-2), var(--card)); background-size: 200% 100%; border: 1px solid var(--line); animation: skelPulse 1.6s ease-in-out infinite; }
 @keyframes skelPulse { 0%, 100% { opacity: .55; } 50% { opacity: .9; } }
@@ -2204,6 +2225,10 @@ input[type="range"]::-moz-range-thumb {
   .fil-actions, .fil-refill, .fil-nfc, .bay-actions, .rcp-actions,
   .cc-actions, .ped-actions, .fc-more, .fc-add { opacity: 1 !important; pointer-events: auto !important; }
   .fil-actions button, .bay-actions button, .rcp-actions button, .cc-actions button, .ped-actions button { min-width: 34px; min-height: 34px; }
+  /* sem hover, as ações do recibo ficam numa linha própria (antes cobriam a data) */
+  .rcp-actions { position: static; justify-content: flex-end; margin-bottom: 6px; }
+  /* o botão "+" fica à direita da barra de carga: o rótulo "cheio" vai para a esquerda */
+  .fc-cap em { right: auto; left: 0; }
 }
 
 /* acessibilidade: respeita preferência de movimento reduzido */
