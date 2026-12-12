@@ -39,6 +39,28 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(storedBuf, derived);
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Valida e normaliza dados de cadastro; devolve { error } ou { email, name, password }
+function validateNewUser({ email, password, name } = {}) {
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return { error: 'e-mail e senha são obrigatórios' };
+  }
+  if (name !== undefined && name !== null && typeof name !== 'string') return { error: 'nome inválido' };
+  const cleanEmail = email.trim().toLowerCase();
+  if (!EMAIL_RE.test(cleanEmail) || cleanEmail.length > 254) return { error: 'e-mail inválido' };
+  const pwErr = validatePassword(password);
+  if (pwErr) return { error: pwErr };
+  return { email: cleanEmail, name: (name || '').trim().slice(0, 120), password };
+}
+
+function validatePassword(password) {
+  if (typeof password !== 'string') return 'senha obrigatória';
+  if (password.length < 6) return 'senha muito curta (mín. 6)';
+  if (password.length > MAX_PASSWORD_LEN) return 'senha muito longa';
+  return null;
+}
+
 function dummyVerifyWork() {
   crypto.scryptSync('invalid-password-dummy-work', DUMMY_SALT, 64);
 }
@@ -138,6 +160,7 @@ module.exports = {
   API_TOKEN, COOKIE_SECURE, SESSION_TTL, MAX_PASSWORD_LEN,
   safeEqual, checkBearerToken,
   hashPassword, verifyPassword, dummyVerifyWork,
+  EMAIL_RE, validateNewUser, validatePassword,
   createSession, getUserFromSession, userCount,
   auth,
   makeRateLimiter, loginLimiter, signupLimiter, orderLimiter, publicLimiter,

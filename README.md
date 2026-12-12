@@ -87,7 +87,14 @@ Copie `.env.example` para `.env` e ajuste conforme necessário:
 | `TRUST_PROXY` | _(vazio)_ · `1` no compose | Quantos proxies confiar (necessário atrás de nginx/Traefik para o rate-limit ver o IP real) |
 | `HFSTO_IMAGE` | `ghcr.io/clevim/hphisto:latest` | Imagem usada pelo `docker-compose.yml` (fixe uma versão, ex.: `:1.2.0`) |
 
-**Como funciona o acesso:** o primeiro cadastro (`/cadastro`) cria a conta do dono. Depois disso o cadastro público fecha, e novos usuários só são criados com o `API_TOKEN`. Fora de produção, sem usuários e sem token, a API fica aberta para facilitar o desenvolvimento.
+**Como funciona o acesso:** o primeiro cadastro (`/cadastro`) cria a conta do dono. Depois disso o cadastro público fecha. Novos usuários são criados em **Ajustes → Usuários** (ou com o `API_TOKEN`). Todos os usuários têm o mesmo acesso ao estúdio. Fora de produção, sem usuários e sem token, a API fica aberta para facilitar o desenvolvimento.
+
+**Esqueceu a senha?** Outro usuário pode redefini-la em Ajustes → Usuários. Se ninguém consegue entrar, rode no servidor:
+
+```bash
+node server/reset-password.js voce@email.com            # gera uma senha nova e mostra na tela
+docker exec -it -u node hfsto node server/reset-password.js voce@email.com   # no Docker
+```
 
 Gere um token seguro:
 
@@ -112,6 +119,14 @@ Não exigem autenticação: `/api/health`, `/api/auth/*`, `/api/public/*`, `POST
 | `POST` | `/api/auth/login` | Login `{ email, password, remember }` |
 | `POST` | `/api/auth/password` | Troca de senha (encerra as outras sessões) |
 | `POST` | `/api/auth/logout` | Sair |
+
+#### Usuários `/api/users`
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/api/users` | Listar usuários |
+| `POST` | `/api/users` | Criar `{ email, password, name }` |
+| `POST` | `/api/users/:id/password` | Redefinir a senha `{ password }` (encerra as sessões do usuário) |
+| `DELETE` | `/api/users/:id` | Remover (não remove a si mesmo nem o último usuário) |
 
 #### Pedidos `/api/orders`
 | Método | Rota | Descrição |
@@ -294,9 +309,10 @@ hphisto/
 │   ├── db.js                      → SQLite (estado em JSON + tabelas users/sessions/orders)
 │   ├── auth.js                    → senhas, sessões, rate-limit, middleware de auth
 │   ├── settings.js                → validação das configurações
+│   ├── reset-password.js          → CLI para redefinir senha
 │   ├── stock.js                   → baixa de filamento e sincronização de pedidos
 │   ├── notify.js                  → alertas (Discord, Telegram, ntfy, webhook)
-│   └── routes/                    → auth, orders, public, state, resources, crud, moonkobra
+│   └── routes/                    → auth, users, orders, public, state, resources, crud, moonkobra
 ├── public/                        → frontend estático
 │   ├── index.html                 → app (painel do estúdio)
 │   ├── Login.html · Cadastro.html → acesso
@@ -315,7 +331,7 @@ hphisto/
 ├── scripts/
 │   ├── build.js                   → compila o JSX e copia as libs para vendor/
 │   └── check-all.js               → sintaxe, JSX, build e assets (npm run check)
-├── tests/                         → node:test (API, cálculo, G-code, PIX, settings)
+├── tests/                         → node:test (API, usuários, cálculo, G-code, PIX, settings)
 ├── docker/                        → entrypoint, nginx.conf, template ZimaOS
 ├── .github/workflows/             → CI e release automático
 ├── Dockerfile · docker-compose.yml · .env.example

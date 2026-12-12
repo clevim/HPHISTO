@@ -119,6 +119,97 @@ function OperatorCard({ store }) {
   );
 }
 
+// Usuários do estúdio — todos têm o mesmo acesso; aqui se cria, redefine senha e remove
+function UsersPanel({ store }) {
+  const { toast, confirm, prompt } = useToast();
+  const [users, setUsers] = useState(null);
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    fetch('/api/users')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => setUsers(Array.isArray(d) ? d : null))
+      .catch(() => setUsers(null));
+  }, []);
+  useEffect(() => { if (!store.isDemo) load(); }, [store.isDemo, load]);
+
+  const api = async (url, opts = {}) => {
+    const r = await fetch(url, {
+      ...opts,
+      headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Erro');
+    return d;
+  };
+
+  const add = async () => {
+    setBusy(true);
+    try {
+      await api('/api/users', { method: 'POST', body: JSON.stringify(form) });
+      toast.ok(`Usuário ${form.email} criado`);
+      setForm({ name: '', email: '', password: '' });
+      load();
+    } catch (err) {
+      toast.err(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetPw = async (u) => {
+    const pw = await prompt({ title: 'Redefinir senha', label: `Nova senha para ${u.email} (mín. 6)` });
+    if (!pw) return;
+    try {
+      await api(`/api/users/${u.id}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
+      toast.ok('Senha redefinida — as sessões desse usuário foram encerradas.');
+    } catch (err) {
+      toast.err(err.message);
+    }
+  };
+
+  const remove = async (u) => {
+    const ok = await confirm({ title: 'Remover usuário', message: `Remover ${u.email}? Ele perde o acesso imediatamente.`, danger: true });
+    if (!ok) return;
+    try {
+      await api(`/api/users/${u.id}`, { method: 'DELETE' });
+      toast.ok('Usuário removido');
+      load();
+    } catch (err) {
+      toast.err(err.message);
+    }
+  };
+
+  if (store.isDemo || !users) return null;
+  const canAdd = form.email.includes('@') && form.password.length >= 6 && !busy;
+
+  return (
+    <DeckPanel icon="settings" title="Usuários" code="CFG·USR">
+      <div className="stack" style={{ gap: 6 }}>
+        {users.map(u => (
+          <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 0 }}>
+              <b>{u.name || u.email}</b>{u.isMe && <span className="mono" style={{ marginLeft: 6, fontSize: 11, color: 'var(--accent)' }}>(você)</span>}
+              <div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{u.email}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {!u.isMe && <Button size="sm" variant="ghost" onClick={() => resetPw(u)}>Redefinir senha</Button>}
+              {!u.isMe && <Button size="sm" variant="ghost" icon="x" onClick={() => remove(u)}>Remover</Button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, marginTop: 14, alignItems: 'end' }}>
+        <Field label="Nome"><TextInput value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} /></Field>
+        <Field label="E-mail"><TextInput type="email" value={form.email} onChange={v => setForm(f => ({ ...f, email: v }))} /></Field>
+        <Field label="Senha inicial"><TextInput type="password" value={form.password} onChange={v => setForm(f => ({ ...f, password: v }))} /></Field>
+        <Button variant="primary" icon="plus" disabled={!canAdd} onClick={add}>Adicionar</Button>
+      </div>
+    </DeckPanel>
+  );
+}
+
 function NfcFormatModal({ store, editing, example, onClose }) {
   const t = store.t;
   const tplDefault = '{\n  "type": "{material}",\n  "color": "#{colorHex}",\n  "brand": "{brand}",\n  "min_temp": {extMin},\n  "max_temp": {extMax},\n  "diameter": {diameter},\n  "weight_g": {weightG}\n}';
@@ -329,6 +420,7 @@ function SettingsScreen() {
   return (
     <div className="page page-narrow stack" style={{ gap: 18 }}>
       <OperatorCard store={store} />
+      <UsersPanel store={store} />
 
       <DeckPanel icon="settings" title={t('sec_business')} code="CFG·01">
         <div className="readout-field">

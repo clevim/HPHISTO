@@ -17,6 +17,7 @@ const publicRoutes    = require('./server/routes/public');
 const stateRoutes     = require('./server/routes/state');
 const resourceRoutes  = require('./server/routes/resources');
 const moonkobraRoutes = require('./server/routes/moonkobra');
+const userRoutes      = require('./server/routes/users');
 
 const PORT        = Number(process.env.PORT) || 8080;
 const CORS_ORIGIN = (process.env.CORS_ORIGIN || '*').trim();
@@ -154,6 +155,7 @@ function createApp() {
   app.use('/api/moonkobra', moonkobraRoutes);
   app.use('/api/integrations/moonkobra', moonkobraRoutes);
 
+  app.use('/api/users', userRoutes);
   app.use('/api', stateRoutes);              // /api/state, /api/calc, /api/export, /api/import
   app.use('/api', resourceRoutes);           // /api/printers, /api/materials, /api/jobs, etc.
 

@@ -4,7 +4,8 @@ const {
   hashPassword, verifyPassword, dummyVerifyWork,
   createSession, getUserFromSession, userCount,
   checkBearerToken, loginLimiter, signupLimiter, auth,
-  API_TOKEN, COOKIE_SECURE, SESSION_TTL, MAX_PASSWORD_LEN,
+  validateNewUser, validatePassword,
+  API_TOKEN, COOKIE_SECURE, SESSION_TTL,
 } = require('../auth');
 
 const router = express.Router();
@@ -16,8 +17,6 @@ const _insertUser = db.prepare('INSERT INTO users (email, name, password_hash) V
 const _deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?');
 const _updatePassword = db.prepare('UPDATE users SET password_hash = ? WHERE id = ?');
 const _revokeOtherSessions = db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?');
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function cookieOpts(remember) {
   const opts = {
@@ -48,19 +47,8 @@ router.get('/me', (req, res) => {
 });
 
 router.post('/signup', signupLimiter, (req, res) => {
-  const { email, password, name } = req.body || {};
-  if (typeof email !== 'string' || typeof password !== 'string') {
-    return res.status(400).json({ error: 'e-mail e senha são obrigatórios' });
-  }
-  if (name !== undefined && typeof name !== 'string') {
-    return res.status(400).json({ error: 'nome inválido' });
-  }
-  const cleanEmail = email.trim().toLowerCase();
-  if (!EMAIL_RE.test(cleanEmail) || cleanEmail.length > 254) {
-    return res.status(400).json({ error: 'e-mail inválido' });
-  }
-  if (password.length < 6) return res.status(400).json({ error: 'senha muito curta (mín. 6)' });
-  if (password.length > MAX_PASSWORD_LEN) return res.status(400).json({ error: 'senha muito longa' });
+  const v = validateNewUser(req.body || {});
+  if (v.error) return res.status(400).json({ error: v.error });
 
   const usersNow = userCount();
   const requireTokenFirst = process.env.REQUIRE_TOKEN_FOR_FIRST_USER === 'true' && !!API_TOKEN;
@@ -74,12 +62,11 @@ router.post('/signup', signupLimiter, (req, res) => {
     }
   }
 
-  const existing = _getUserIdByEmail.get(cleanEmail);
+  const existing = _getUserIdByEmail.get(v.email);
   if (existing) return res.status(409).json({ error: 'e-mail já cadastrado' });
 
   try {
-    const cleanName = (name || '').trim().slice(0, 120);
-    const result = _insertUser.run(cleanEmail, cleanName, hashPassword(password));
+    const result = _insertUser.run(v.email, v.name, hashPassword(v.password));
     const sessId = createSession(result.lastInsertRowid);
     res.cookie('hfsto_sess', sessId, cookieOpts(true));
     return res.status(201).json({ ok: true });
@@ -119,8 +106,8 @@ router.post('/password', auth, (req, res) => {
   if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
     return res.status(400).json({ error: 'senhas obrigatórias' });
   }
-  if (newPassword.length < 6) return res.status(400).json({ error: 'nova senha muito curta (mín. 6)' });
-  if (newPassword.length > MAX_PASSWORD_LEN) return res.status(400).json({ error: 'nova senha muito longa' });
+  const pwErr = validatePassword(newPassword);
+  if (pwErr) return res.status(400).json({ error: 'nova ' + pwErr });
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!user || !verifyPassword(currentPassword, user.password_hash)) {
