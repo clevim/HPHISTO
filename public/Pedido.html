@@ -1609,9 +1609,9 @@
           const d = await res.json().catch(() => ({}));
           throw new Error(d.error || 'erro ao enviar — tente novamente');
         }
-        const { os } = await res.json();
+        const { os, trackUrl } = await res.json();
         setTimeout(() => {
-          showTicket(os, payload, colorLabel, focusLabel);
+          showTicket(os, payload, colorLabel, focusLabel, trackUrl);
           deck.classList.remove('igniting');
           $('sendTxt').textContent = 'Enviar pedido';
           $('send').disabled = false;
@@ -1626,9 +1626,11 @@
       }
     });
 
-    function showTicket(os, order, colorLabel, focusLabel) {
+    function showTicket(os, order, colorLabel, focusLabel, trackUrl) {
       $('tkOs').textContent = os;
-      $('tkTrack').href = '/acompanhar/' + encodeURIComponent(os);
+      $('tkTrack').href = (typeof trackUrl === 'string' && trackUrl.startsWith('/acompanhar/'))
+        ? trackUrl
+        : '/acompanhar/' + encodeURIComponent(os);
       const waBtn = $('tkWa');
       if (waBtn) {
         const digits = String(catalogMeta.contactWhats || '').replace(/\D/g, '');

@@ -118,6 +118,14 @@
       return (q || '').trim().toUpperCase();
     }
 
+    function resolveKey() {
+      return (new URLSearchParams(window.location.search).get('k') || '').trim();
+    }
+    let accessKey = resolveKey();
+    function kq(prefix) {
+      return accessKey ? prefix + 'k=' + encodeURIComponent(accessKey) : '';
+    }
+
     function fmtMoney(v, cur) {
       try {
         return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: cur || 'BRL' }).format(Number(v) || 0);
@@ -161,7 +169,7 @@
         card.innerHTML = `<div style="text-align:center;padding:28px 12px;color:var(--ink-3);font-family:var(--font-mono);font-size:12px;">Buscando ${esc(os)}…</div>`;
       }
       try {
-        const res = await fetch('/api/public/track/' + encodeURIComponent(os));
+        const res = await fetch('/api/public/track/' + encodeURIComponent(os) + kq('?'));
         const d = await res.json().catch(() => ({}));
         if (!res.ok) {
           card.innerHTML = `<div style="text-align:center;padding:26px 12px;">
@@ -173,6 +181,22 @@
         }
 
         if (d.studio && d.studio.name) $('studioName').textContent = d.studio.name;
+        if (d.limited) {
+          const waL = waLink(d.studio && d.studio.whats, d.os);
+          card.innerHTML = `
+            <div class="trk-os-row">
+              <div>
+                <div class="trk-os mono">${esc(d.os)}</div>
+                <div style="font-size:12.5px;color:var(--ink-2);margin-top:2px;">Atualizado em ${esc(new Date(d.updatedAt || d.createdAt).toLocaleDateString('pt-BR'))}</div>
+              </div>
+              <span class="ord-status">${esc(STATUS_LABELS[d.status] || d.status)}</span>
+            </div>
+            <p style="font-size:13px;color:var(--ink-3);">Para ver os detalhes, o orçamento e o acompanhamento ao vivo, abra o <b>link completo</b> que a oficina enviou para você.</p>
+            <div class="trk-actions">
+              ${waL ? `<a class="btn btn-subtle" href="${esc(waL)}" target="_blank" rel="noopener noreferrer">Pedir o link no WhatsApp</a>` : ''}
+            </div>`;
+          return;
+        }
         const normSt = STAGE_ALIAS[d.status] || d.status;
         const curIdx = STAGES.findIndex(s => s.key === normSt);
         const isCancelled = d.status === 'cancelado';
@@ -235,7 +259,7 @@
                 <span>Câmera da Impressora (Ao vivo)</span>
                 <span style="color:var(--accent);">● LIVE</span>
               </div>
-              <img id="camImg" src="/api/public/track/${encodeURIComponent(d.os)}/camera?t=${Date.now()}" alt="Câmera da impressora" style="display:block;width:100%;max-height:340px;object-fit:contain;background:#000;" />
+              <img id="camImg" src="/api/public/track/${encodeURIComponent(d.os)}/camera?t=${Date.now()}${kq('&')}" alt="Câmera da impressora" style="display:block;width:100%;max-height:340px;object-fit:contain;background:#000;" />
             </div>
           ` : ''}
 
@@ -280,7 +304,7 @@
           });
           camTimer = setInterval(() => {
             if (document.hidden || !$('camImg')) return;
-            $('camImg').src = '/api/public/track/' + encodeURIComponent(d.os) + '/camera?t=' + Date.now();
+            $('camImg').src = '/api/public/track/' + encodeURIComponent(d.os) + '/camera?t=' + Date.now() + kq('&');
           }, 6000);
         }
         if (d.status === 'em_producao') {
@@ -297,11 +321,12 @@
       e.preventDefault();
       const val = $('osInput').value.trim().toUpperCase();
       if (!val) return;
-      try { window.history.pushState(null, '', '/acompanhar/' + encodeURIComponent(val)); } catch {}
+      if (val !== resolveOs()) accessKey = '';
+      try { window.history.pushState(null, '', '/acompanhar/' + encodeURIComponent(val) + kq('?')); } catch {}
       loadOrder(val);
     });
 
-    window.addEventListener('popstate', () => { loadOrder(resolveOs()); });
+    window.addEventListener('popstate', () => { accessKey = resolveKey(); loadOrder(resolveOs()); });
     loadOrder(resolveOs());
   })();
   </script>

@@ -1,6 +1,6 @@
 const express = require('express');
 const { db, readState, writeState } = require('../db');
-const { publicLimiter } = require('../auth');
+const { publicLimiter, safeEqual } = require('../auth');
 const { normalizeOrderStatus } = require('./orders');
 const { getMoonConfig, moonFetch, normalizeMoonState, unwrapResult } = require('./moonkobra');
 const { notifyEvent } = require('../notify');
@@ -21,6 +21,13 @@ function trimMap(m, max = 12) {
 function firstName(full) {
   const s = String(full || '').trim();
   return s ? s.split(/\s+/)[0] : '';
+}
+
+// Chave de acesso do rastreio: o public_token do pedido (enviado no link pela oficina).
+// Sem a chave, o rastreio por número de OS (sequencial e adivinhável) mostra só o status.
+function hasTrackAccess(req, row) {
+  const k = String(req.query.k || '').trim();
+  return !!(k && row && row.public_token && safeEqual(k, row.public_token));
 }
 
 function sanitizeQuoteForClient(q) {
@@ -172,6 +179,10 @@ router.get('/track/:os/camera', publicLimiter, async (req, res) => {
   const row = db.prepare('SELECT * FROM orders WHERE UPPER(os) = ?').get(os);
   if (!row) return res.status(404).json({ error: 'Pedido não encontrado' });
 
+  if (!hasTrackAccess(req, row)) {
+    return res.status(403).json({ error: 'Câmera indisponível para este pedido' });
+  }
+
   const state = readState();
   const s = state.settings || {};
   const status = normalizeOrderStatus(row.status);
@@ -225,6 +236,19 @@ router.get('/track/:os', publicLimiter, async (req, res) => {
   const state = readState();
   const s = state.settings || {};
   const status = normalizeOrderStatus(row.status);
+
+  if (!hasTrackAccess(req, row)) {
+    // Visão reduzida: sem nome, item, orçamento, câmera nem telemetria
+    return res.json({
+      os: row.os,
+      limited: true,
+      status,
+      createdAt: (row.created_at || 0) * 1000,
+      updatedAt: (row.updated_at || row.created_at || 0) * 1000,
+      studio: { name: s.contactName || 'HΦSTO Studio 3D', whats: s.contactWhats || '' },
+    });
+  }
+
   const quote = row.quote_id ? (state.history || []).find(q => q.id === row.quote_id) : null;
   const jobs = row.quote_id
     ? (state.schedule || []).filter(j => j.quoteId === row.quote_id || j.orderId === row.id)
@@ -329,6 +353,9 @@ router.get('/quote/:token', publicLimiter, (req, res) => {
   const client = quote.clientId ? (state.clients || []).find(c => c.id === quote.clientId) : null;
   res.json({
     os: order ? order.os : null,
+    trackUrl: order && order.public_token
+      ? `/acompanhar/${encodeURIComponent(order.os)}?k=${encodeURIComponent(order.public_token)}`
+      : null,
     orderStatus: order ? normalizeOrderStatus(order.status) : null,
     paymentStatus: order ? (order.payment_status || 'pendente') : null,
     customerFirstName: firstName(order ? order.customer_name : (client ? client.name : '')),

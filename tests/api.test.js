@@ -431,8 +431,20 @@ test('4. PUT /api/state preserva cliente fromOrder, status unificado, portal pú
   });
   assert.equal(patRes.status, 200);
 
-  // Endpoint público /api/public/track/:os NÃO vaza PII completo nem custos/margens internos
-  const trkRes = await req(`/api/public/track/${createdOrderOs}`, { cookie: false });
+  // Sem a chave de acesso (?k=), o rastreio por OS sequencial só mostra o status:
+  // nada de nome, item, orçamento nem token (evita aprovar orçamento alheio por enumeração)
+  const trkAnon = await (await req(`/api/public/track/${createdOrderOs}`, { cookie: false })).json();
+  assert.equal(trkAnon.limited, true, JSON.stringify(trkAnon));
+  assert.equal(trkAnon.status, 'orcado');
+  assert.equal(trkAnon.customerFirstName, undefined);
+  assert.equal(trkAnon.quoteUrl, undefined);
+  assert.equal(trkAnon.itemName, undefined);
+  assert.ok(!JSON.stringify(trkAnon).includes(createdOrderToken));
+  const trkWrongKey = await (await req(`/api/public/track/${createdOrderOs}?k=deadbeef`, { cookie: false })).json();
+  assert.equal(trkWrongKey.limited, true);
+
+  // Com a chave: visão completa, mas sem PII completo nem custos/margens internos
+  const trkRes = await req(`/api/public/track/${createdOrderOs}?k=${createdOrderToken}`, { cookie: false });
   assert.equal(trkRes.status, 200);
   const trk = await trkRes.json();
   assert.equal(trk.os, 'OS-1001');
@@ -451,6 +463,7 @@ test('4. PUT /api/state preserva cliente fromOrder, status unificado, portal pú
   assert.equal(pubQ.quote.totalCost, undefined);
   assert.equal(pubQ.quote.totalProfit, undefined);
   assert.equal(pubQ.studio.pixKey, 'pix@forja.com');
+  assert.equal(pubQ.trackUrl, `/acompanhar/${createdOrderOs}?k=${createdOrderToken}`);
 
   // Cliente aprova com 1 clique
   const appRes = await req(`/api/public/quote/${createdOrderToken}/approve`, { method: 'POST', cookie: false });
@@ -528,7 +541,7 @@ test('5. /api/calc paridade, estoque idempotente em jobs, backup v2 e MoonKobra 
   assert.equal(mkPrint.status, 200);
   const mkPrintJson = await mkPrint.json();
   assert.equal(mkPrintJson.filename, 'suporte_kobra.gcode');
-  const trkPrinting = await (await req(`/api/public/track/${createdOrderOs}`, { cookie: false })).json();
+  const trkPrinting = await (await req(`/api/public/track/${createdOrderOs}?k=${createdOrderToken}`, { cookie: false })).json();
   assert.equal(trkPrinting.status, 'em_producao');
 
   // Webhook sem secret falha com 401
@@ -579,7 +592,7 @@ test('5. /api/calc paridade, estoque idempotente em jobs, backup v2 e MoonKobra 
   const matNow = stNow.materials.find(m => m.id === createdMatId);
   assert.equal(matNow.remainingG, 905); // 1000 - 95 preservado e sem dupla baixa!
 
-  const trkAfterHook = await (await req(`/api/public/track/${createdOrderOs}`, { cookie: false })).json();
+  const trkAfterHook = await (await req(`/api/public/track/${createdOrderOs}?k=${createdOrderToken}`, { cookie: false })).json();
   assert.equal(trkAfterHook.status, 'pos_processamento');
 
   // Câmera snapshot
@@ -689,7 +702,7 @@ test('6. Reject público, vitrine /storefront, câmera pública B5, despesas DRE
   const rejJson = await rejRes.json();
   assert.equal(rejJson.quoteStatus, 'rejected');
 
-  const trkRej = await (await req(`/api/public/track/${fullOrd.os}`, { cookie: false })).json();
+  const trkRej = await (await req(`/api/public/track/${fullOrd.os}?k=${fullOrd.publicToken}`, { cookie: false })).json();
   assert.equal(trkRej.status, 'em_analise');
 
   // Câmera pública bloqueada se publicCamera=false ou status != em_producao
@@ -710,11 +723,14 @@ test('6. Reject público, vitrine /storefront, câmera pública B5, despesas DRE
     body: JSON.stringify({ status: 'em_producao' }),
   });
 
-  const trkLive = await (await req(`/api/public/track/${fullOrd.os}`, { cookie: false })).json();
+  const trkLive = await (await req(`/api/public/track/${fullOrd.os}?k=${fullOrd.publicToken}`, { cookie: false })).json();
   assert.equal(trkLive.cameraAvailable, true);
   assert.equal(trkLive.live.progressPct, 48);
 
-  const camOk = await req(`/api/public/track/${fullOrd.os}/camera`, { cookie: false });
+  const camNoKey = await req(`/api/public/track/${fullOrd.os}/camera`, { cookie: false });
+  assert.equal(camNoKey.status, 403);
+
+  const camOk = await req(`/api/public/track/${fullOrd.os}/camera?k=${fullOrd.publicToken}`, { cookie: false });
   assert.equal(camOk.status, 200);
   assert.equal(camOk.headers.get('content-type'), 'image/jpeg');
 

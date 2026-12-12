@@ -185,9 +185,15 @@ function ManualOrderModal({ store, onClose }) {
   );
 }
 
+// Link de rastreio com a chave de acesso (public_token) — sem ela o portal mostra só o status
+function trackUrlFor(origin, o) {
+  const base = `${origin}/acompanhar/${encodeURIComponent(o.os)}`;
+  return o.publicToken ? `${base}?k=${encodeURIComponent(o.publicToken)}` : base;
+}
+
 function buildOrderWhatsMsg(o, quote, store) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const trackLink = `${origin}/acompanhar/${encodeURIComponent(o.os)}`;
+  const trackLink = trackUrlFor(origin, o);
   const quoteLink = o.publicToken && quote ? `${origin}/orcamento/${encodeURIComponent(o.publicToken)}` : '';
   const first = (o.name || '').trim().split(/\s+/)[0] || 'Olá';
   const totalTxt = quote ? store.money(quote.result?.totalPrice || 0) : '';
@@ -230,7 +236,7 @@ function OrderDetailModal({ store, order, onClose, onNavigate }) {
 
   const quote = order.quoteId ? store.history.find(q => q.id === order.quoteId) : null;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const trackUrl = `${origin}/acompanhar/${encodeURIComponent(order.os)}`;
+  const trackUrl = trackUrlFor(origin, order);
   const quoteUrl = order.publicToken ? `${origin}/orcamento/${encodeURIComponent(order.publicToken)}` : '';
   const waHref = whatsappUrlFor(order.contact, buildOrderWhatsMsg({ ...order, status, trackingCode: tracking }, quote, store));
 

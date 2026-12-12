@@ -268,7 +268,7 @@ router.post('/', orderLimiter, express.json({ limit: '6mb' }), (req, res) => {
       cleanDelivery, cleanAddress, publicToken, fileKey
     );
 
-    return { id, os };
+    return { id, os, publicToken };
   });
 
   const created = createTx();
@@ -281,7 +281,7 @@ router.post('/', orderLimiter, express.json({ limit: '6mb' }), (req, res) => {
   res.status(201).json({
     id: created.id,
     os: created.os,
-    trackUrl: `/acompanhar/${encodeURIComponent(created.os)}`,
+    trackUrl: `/acompanhar/${encodeURIComponent(created.os)}?k=${encodeURIComponent(created.publicToken)}`,
   });
 });
 

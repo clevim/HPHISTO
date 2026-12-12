@@ -5,6 +5,7 @@ const path = require('path');
 const { db, readState, writeState, emptyState, syncOrderSeq, UPLOAD_DIR } = require('../db');
 const { safeMaterialCapacity } = require('../stock');
 const { isPlainObject } = require('./crud');
+const { validateSettings } = require('../settings');
 
 const router = express.Router();
 
@@ -26,9 +27,7 @@ function validateStateShape(d) {
       if (d[col].some(x => !isPlainObject(x))) return `Elementos de "${col}" devem ser objetos válidos`;
     }
   }
-  if (d.settings !== undefined && !isPlainObject(d.settings)) {
-    return 'Campo "settings" deve ser um objeto';
-  }
+  if (d.settings !== undefined) return validateSettings(d.settings);
   return null;
 }
 

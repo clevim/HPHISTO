@@ -3,6 +3,7 @@ const { db, readState, writeState } = require('../db');
 const { safeMaterialCapacity, deductJobStock, syncOrderAfterJobDone } = require('../stock');
 const { sendNotification } = require('../notify');
 const { makeCRUD, uid, isPlainObject } = require('./crud');
+const { validateSettings } = require('../settings');
 
 const router = express.Router();
 
@@ -174,13 +175,18 @@ router.get('/settings', (_req, res) => res.json(readState().settings || {}));
 router.patch('/settings', (req, res) => {
   if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Payload inválido' });
   const state = readState();
-  state.settings = { ...(state.settings || {}), ...req.body };
+  const merged = { ...(state.settings || {}), ...req.body };
+  const err = validateSettings(merged);
+  if (err) return res.status(400).json({ error: err });
+  state.settings = merged;
   writeState(state);
   res.json(state.settings);
 });
 
 router.put('/settings', (req, res) => {
   if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Payload inválido' });
+  const err = validateSettings(req.body);
+  if (err) return res.status(400).json({ error: err });
   const state = readState();
   state.settings = req.body;
   writeState(state);

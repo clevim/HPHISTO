@@ -174,7 +174,7 @@
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
               <div style="padding:8px 10px;border-radius:6px;background:var(--card);border:1px solid var(--good);"><b>1. Aprovado</b><div style="color:var(--ink-3);font-size:11px;margin-top:2px;">Oficina notificada ✓</div></div>
               <div style="padding:8px 10px;border-radius:6px;background:var(--card);border:1px solid ${paid ? 'var(--good)' : 'var(--line)'};"><b>2. Pagamento Pix</b><div style="color:var(--ink-3);font-size:11px;margin-top:2px;">${paid ? 'Confirmado ✓' : (d.studio?.pixKey ? 'Use o QR Code ou Copia e Cola abaixo' : 'Combine com a oficina')}</div></div>
-              <div style="padding:8px 10px;border-radius:6px;background:var(--card);border:1px solid var(--line);"><b>3. Produção</b><div style="color:var(--ink-3);font-size:11px;margin-top:2px;">${d.os ? `<a href="/acompanhar/${encodeURIComponent(d.os)}" style="color:var(--accent);font-weight:600;">Acompanhar ${esc(d.os)} ▸</a>` : 'Acompanhe pelo WhatsApp'}</div></div>
+              <div style="padding:8px 10px;border-radius:6px;background:var(--card);border:1px solid var(--line);"><b>3. Produção</b><div style="color:var(--ink-3);font-size:11px;margin-top:2px;">${d.os ? `<a href="${esc(d.trackUrl || '/acompanhar/' + encodeURIComponent(d.os))}" style="color:var(--accent);font-weight:600;">Acompanhar ${esc(d.os)} ▸</a>` : 'Acompanhe pelo WhatsApp'}</div></div>
             </div>
           </div>`;
         };
@@ -261,7 +261,7 @@
             <div class="oq-actions no-print">
               ${!isApproved && !isExpired && !isRejected ? `<button type="button" class="btn btn-primary" id="btnApprove">Aprovar orçamento ▸</button>` : ''}
               ${!isApproved && !isExpired && !isRejected ? `<button type="button" class="btn btn-ghost" id="btnToggleReject">Recusar / Pedir ajuste</button>` : ''}
-              ${d.os ? `<a class="btn btn-subtle" href="/acompanhar/${encodeURIComponent(d.os)}">Acompanhar ${esc(d.os)}</a>` : ''}
+              ${d.os ? `<a class="btn btn-subtle" href="${esc(d.trackUrl || '/acompanhar/' + encodeURIComponent(d.os))}">Acompanhar ${esc(d.os)}</a>` : ''}
               ${wa ? `<a class="btn btn-ghost" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>` : ''}
             </div>
             <div id="rejectBox" style="display:none;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line-2);border-radius:8px;background:var(--paper);" class="no-print">
