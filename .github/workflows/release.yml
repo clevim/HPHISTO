@@ -1,0 +1,144 @@
+name: Release & Docker
+
+# A cada push na main: testa, calcula a próxima versão pelos commits
+# (Conventional Commits), cria tag + GitHub Release e publica a imagem no GHCR.
+#   feat: ...            -> versão menor (1.2.0 -> 1.3.0)
+#   fix:/perf:/outros    -> patch        (1.2.0 -> 1.2.1)
+#   tipo!: ou "BREAKING CHANGE" no corpo -> versão maior (1.2.0 -> 2.0.0)
+# Commits com [skip release] na mensagem não geram versão nova.
+# Push manual de uma tag vX.Y.Z também publica a imagem daquela tag.
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - run: npm ci
+
+      - name: Check & Test
+        run: npm run check && npm test
+
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Calcular próxima versão
+        id: version
+        run: |
+          set -euo pipefail
+          LAST=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
+          if [ -z "$LAST" ]; then
+            NEXT="v$(node -p "require('./package.json').version")"
+            echo "Nenhuma tag anterior — primeira versão: $NEXT"
+          else
+            LOG=$(git log "$LAST..HEAD" --format='%s%n%b')
+            if [ -z "$(git log "$LAST..HEAD" --format=%H)" ]; then
+              echo "Nada novo desde $LAST"; exit 0
+            fi
+            if echo "$LOG" | grep -q '\[skip release\]'; then
+              echo "[skip release] encontrado — sem nova versão"; exit 0
+            fi
+            IFS=. read -r MA MI PA <<< "${LAST#v}"
+            if echo "$LOG" | grep -qE '^[a-z]+(\([^)]*\))?!:|BREAKING CHANGE'; then
+              MA=$((MA + 1)); MI=0; PA=0
+            elif echo "$LOG" | grep -qE '^feat(\([^)]*\))?:'; then
+              MI=$((MI + 1)); PA=0
+            else
+              PA=$((PA + 1))
+            fi
+            NEXT="v$MA.$MI.$PA"
+            echo "$LAST -> $NEXT"
+          fi
+          echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
+
+      - name: Criar tag e GitHub Release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes
+
+  docker:
+    needs: [test, release]
+    # roda no push da main (com ou sem versão nova) e no push manual de tag
+    if: always() && needs.test.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Nome da imagem (minúsculo)
+        id: img
+        run: echo "name=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Tags da imagem
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.img.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.release.outputs.tag }},enable=${{ needs.release.outputs.tag != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }},enable=${{ needs.release.outputs.tag != '' }}
+            type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build & push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

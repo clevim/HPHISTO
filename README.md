@@ -42,14 +42,15 @@ Os dados são salvos em um banco **SQLite local** (via Docker) e sincronizados a
 ### Desenvolvimento local
 
 ```bash
-git clone https://github.com/SEU-USUARIO/hefesto-3d.git
-cd hefesto-3d
+git clone https://github.com/clevim/hphisto.git
+cd hphisto
 
-npm install
-mkdir -p data
-npm start
+npm install      # instala dependências (inclui esbuild, React e Three para o build)
+npm start        # roda o build do frontend e sobe o servidor
 # acesse http://localhost:8080
 ```
+
+`npm run dev` faz o mesmo com reinício automático do servidor. Depois de editar um `.jsx`, rode `npm run build` (ou reinicie o `dev`) para recompilar `public/dist/app.js`.
 
 ### Docker (recomendado para produção)
 
@@ -57,9 +58,9 @@ npm start
 # copie e edite as variáveis de ambiente
 cp .env.example .env
 
-# suba o container
-docker compose up -d --build
-# acesse http://localhost:8080
+# suba o container (usa a imagem publicada no GHCR)
+docker compose up -d
+# acesse http://localhost:2346
 ```
 
 Para parar:
@@ -76,9 +77,17 @@ Copie `.env.example` para `.env` e ajuste conforme necessário:
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `PORT` | `8080` | Porta do servidor |
-| `DB_PATH` | `./data/hphisto.db` | Caminho do banco SQLite |
-| `API_TOKEN` | _(vazio)_ | Token de autenticação da API. Se vazio, a API fica aberta |
+| `PORT` | `8080` (local) · `2346` (Docker) | Porta do servidor |
+| `DB_PATH` | `./data/hphisto.db` | Caminho do banco SQLite (uploads ficam em `uploads/` ao lado) |
+| `NODE_ENV` | — | `production` fecha a API para quem não está logado e ativa cookies `Secure` |
+| `API_TOKEN` | _(vazio)_ | Token para clientes externos (`Authorization: Bearer`) e para criar usuários adicionais |
+| `REQUIRE_TOKEN_FOR_FIRST_USER` | `false` | Se `true`, até o primeiro cadastro exige o `API_TOKEN` |
+| `COOKIE_SECURE` | `true` em produção | Força (ou desliga) cookies `Secure` — desligue só se acessar sem HTTPS |
+| `CORS_ORIGIN` | `*` | Origem permitida na API; em produção use o domínio exato |
+| `TRUST_PROXY` | _(vazio)_ · `1` no compose | Quantos proxies confiar (necessário atrás de nginx/Traefik para o rate-limit ver o IP real) |
+| `HFSTO_IMAGE` | `ghcr.io/clevim/hphisto:latest` | Imagem usada pelo `docker-compose.yml` (fixe uma versão, ex.: `:1.2.0`) |
+
+**Como funciona o acesso:** o primeiro cadastro (`/cadastro`) cria a conta do dono. Depois disso o cadastro público fecha, e novos usuários só são criados com o `API_TOKEN`. Fora de produção, sem usuários e sem token, a API fica aberta para facilitar o desenvolvimento.
 
 Gere um token seguro:
 
@@ -90,10 +99,42 @@ openssl rand -hex 32
 
 A API expõe todas as operações do app via HTTP. A autenticação funciona em dois modos:
 
-- **Browser** (same-origin): recebe um cookie de sessão automaticamente ao abrir a página
+- **Browser**: cookie de sessão criado no login (`/api/auth/login`)
 - **Cliente externo**: envie o header `Authorization: Bearer <API_TOKEN>`
 
-O endpoint `/api/health` não requer autenticação.
+Não exigem autenticação: `/api/health`, `/api/auth/*`, `/api/public/*`, `POST /api/orders` e `POST /api/orders/upload` (pedido pelo balcão), além do webhook do MoonKobra (protegido pelo secret).
+
+#### Conta `/api/auth`
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/api/auth/me` | Usuário atual |
+| `POST` | `/api/auth/signup` | Cadastro (aberto só para o primeiro usuário) |
+| `POST` | `/api/auth/login` | Login `{ email, password, remember }` |
+| `POST` | `/api/auth/password` | Troca de senha (encerra as outras sessões) |
+| `POST` | `/api/auth/logout` | Sair |
+
+#### Pedidos `/api/orders`
+| Método | Rota | Descrição |
+|---|---|---|
+| `POST` | `/api/orders/upload` | Upload público do arquivo 3D (STL, 3MF, OBJ, G-code, ZIP — até 25 MB) |
+| `POST` | `/api/orders` | Novo pedido público; devolve `os` e `trackUrl` (com a chave de acesso) |
+| `GET` | `/api/orders` | Listar (`?status=`, `?limit=`, `?offset=`) |
+| `PATCH` | `/api/orders/:id` | Atualizar status, pagamento, rastreio, prazo… |
+| `GET` | `/api/orders/:id/file` | Baixar o arquivo enviado |
+| `DELETE` | `/api/orders/:id` | Remover (apaga o arquivo) |
+
+#### Portal público `/api/public`
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/api/public/catalog` | Dados do estúdio, cores disponíveis e estimativa para o balcão |
+| `GET` | `/api/public/storefront` | Vitrine com os produtos marcados como públicos |
+| `GET` | `/api/public/track/:os?k=<chave>` | Rastreio. **Sem a chave mostra só o status**; com ela, detalhes, orçamento, telemetria |
+| `GET` | `/api/public/track/:os/camera?k=<chave>` | Snapshot da câmera (se habilitado e em produção) |
+| `GET` | `/api/public/quote/:token` | Orçamento para o cliente (sem custos internos) |
+| `POST` | `/api/public/quote/:token/approve` | Cliente aprova |
+| `POST` | `/api/public/quote/:token/reject` | Cliente recusa / pede ajuste `{ reason }` |
+
+A chave de acesso do rastreio é o `publicToken` do pedido; os links gerados pelo painel e pela página de pedido já a incluem.
 
 ### Referência de endpoints
 
@@ -167,12 +208,27 @@ Valores válidos de `status`: `queued`, `printing`, `done`, `failed`.
 | `DELETE` | `/api/clients/:id` | Remover (limpa vínculo nos orçamentos) |
 | `GET` | `/api/clients/:id/quotes` | Orçamentos do cliente |
 
+#### Despesas `/api/expenses`
+CRUD completo (`GET`, `POST`, `GET /:id`, `PUT /:id`, `DELETE /:id`), usado pelo Financeiro/DRE.
+
 #### Configurações `/api/settings`
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/api/settings` | Retorna as configurações |
 | `PATCH` | `/api/settings` | Atualiza parcialmente |
 | `PUT` | `/api/settings` | Substitui completamente |
+
+Os tipos são validados (números, textos, listas): um valor inválido devolve `400`.
+
+#### Integrações
+| Método | Rota | Descrição |
+|---|---|---|
+| `POST` | `/api/notify/test` | Testa o alerta (Discord, Telegram `telegram://TOKEN@CHAT`, ntfy ou webhook) |
+| `POST` | `/api/moonkobra/test` | Testa a conexão com o MoonKobra |
+| `GET` | `/api/moonkobra/status` · `/files` · `/profiles` · `/history` · `/camera/snapshot` | Proxy para a impressora |
+| `GET` | `/api/moonkobra/files/:fileId/import` | Importa um G-code da impressora |
+| `POST` | `/api/moonkobra/print` | Envia um trabalho para imprimir |
+| `POST` | `/api/integrations/moonkobra/webhook` | Eventos da impressora (header `X-Webhook-Secret` ou `?secret=`) |
 
 #### Cálculo e backup
 | Método | Rota | Descrição |
@@ -185,7 +241,7 @@ Valores válidos de `status`: `queued`, `printing`, `done`, `failed`.
 
 ```bash
 TOKEN="seu-token-aqui"
-BASE="http://localhost:8080"
+BASE="http://localhost:2346"
 
 # Listar materiais
 curl -H "Authorization: Bearer $TOKEN" $BASE/api/materials
@@ -223,8 +279,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 ## 🛠️ Stack
 
-- **React 18** (via Babel standalone, sem build step)
-- **JavaScript / JSX** puro, sem dependências de bundler
+- **React 18** + **JSX** compilado por `esbuild` em um único `public/dist/app.js` (`npm run build`)
+- React, Three.js e o gerador de QR servidos localmente de `public/vendor/` (sem CDN)
 - **Express** + **SQLite** (`better-sqlite3`) para persistência e API
 - **CSS** com variáveis e `oklch` para o sistema de temas
 - **Docker** + **volume** para deploy e persistência
@@ -233,57 +289,65 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 ```
 hphisto/
-├── public/                        → frontend estático (raiz do Express)
-│   ├── index.html                 → ponto de entrada
-│   ├── styles.css                 → design system e temas
-│   ├── manifest.webmanifest       → PWA manifest
-│   ├── sw.js                      → service worker (offline)
-│   ├── assets/                    → ícones PWA
+├── server.js                      → Express: rotas HTML, segurança, montagem da API
+├── server/
+│   ├── db.js                      → SQLite (estado em JSON + tabelas users/sessions/orders)
+│   ├── auth.js                    → senhas, sessões, rate-limit, middleware de auth
+│   ├── settings.js                → validação das configurações
+│   ├── stock.js                   → baixa de filamento e sincronização de pedidos
+│   ├── notify.js                  → alertas (Discord, Telegram, ntfy, webhook)
+│   └── routes/                    → auth, orders, public, state, resources, crud, moonkobra
+├── public/                        → frontend estático
+│   ├── index.html                 → app (painel do estúdio)
+│   ├── Login.html · Cadastro.html → acesso
+│   ├── Pedido.html                → balcão público de pedidos
+│   ├── Acompanhar.html            → rastreio público do pedido
+│   ├── Orcamento.html             → orçamento público (aprovar/recusar, PIX)
+│   ├── Catalogo.html              → vitrine pública
+│   ├── styles.css · sw.js · manifest.webmanifest · assets/
+│   ├── dist/ · vendor/            → gerados pelo build (fora do git)
 │   └── js/
-│       ├── core/                  → lógica pura JS (sem JSX)
-│       │   ├── data.js            → dados padrão e helpers
-│       │   ├── i18n.js            → traduções e formatação de moeda/data
-│       │   ├── calc.js            → motor de cálculo + leitor de G-code
-│       │   ├── extras.js          → QR code, som de bigorna
-│       │   └── nfc.js             → leitura de tags NFC
-│       ├── store/
-│       │   └── store.jsx          → estado global (localStorage + SQLite via API)
-│       ├── ui/                    → componentes base reutilizáveis
-│       │   ├── ui.jsx             → primitivas de UI + ícones
-│       │   ├── buildviz.jsx       → visualização 3D da peça
-│       │   └── tweaks-panel.jsx   → shell do painel de tweaks
-│       ├── screens/               → telas completas
-│       │   ├── calculator.jsx     → calculadora de custos
-│       │   ├── detailed.jsx       → custos detalhados (mão de obra, consumíveis…)
-│       │   ├── manage.jsx         → impressoras e materiais
-│       │   ├── calendar.jsx       → agenda de produção
-│       │   ├── catalog.jsx        → catálogo de produtos
-│       │   ├── clients.jsx        → gestão de clientes
-│       │   ├── compare.jsx        → comparador lado a lado
-│       │   ├── dashboard.jsx      → painel inicial (hub carretel)
-│       │   └── screens.jsx        → histórico, orçamento PDF e ajustes
-│       └── app/                   → shell, navegação e overlays globais
-│           ├── app.jsx            → roteamento e layout principal
-│           ├── cmdk.jsx           → command palette
-│           ├── nfc-modal.jsx      → modal de leitura NFC
-│           └── tweaks-app.jsx     → painel de ajustes visuais
-├── docker/
-│   └── nginx.conf                 → config nginx (alternativa ao Node)
-├── data/                          → banco SQLite (gitignored)
-├── server.js                      → servidor Express + API REST
-├── package.json
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
+│       ├── core/                  → lógica pura (calc, gcode, i18n, data, pix, nfc, extras)
+│       ├── store/store.jsx        → estado global + sincronização com a API
+│       ├── ui/                    → componentes base, visualização 3D, carretel
+│       ├── screens/               → telas (calculadora, pedidos, agenda, financeiro…)
+│       └── app/                   → shell, command palette, NFC, main.jsx
+├── scripts/
+│   ├── build.js                   → compila o JSX e copia as libs para vendor/
+│   └── check-all.js               → sintaxe, JSX, build e assets (npm run check)
+├── tests/                         → node:test (API, cálculo, G-code, PIX, settings)
+├── docker/                        → entrypoint, nginx.conf, template ZimaOS
+├── .github/workflows/             → CI e release automático
+├── Dockerfile · docker-compose.yml · .env.example
 └── README.md
 ```
+
+## 🚀 Versões e imagem Docker (automático)
+
+Cada push na `main` dispara o workflow **Release & Docker**:
+
+1. roda `npm run check` e `npm test`;
+2. calcula a próxima versão pelos commits desde a última tag ([Conventional Commits](https://www.conventionalcommits.org/pt-br/)):
+   - `feat: …` → versão menor (`1.2.0` → `1.3.0`)
+   - `fix: …`, `perf: …` e outros → patch (`1.2.0` → `1.2.1`)
+   - `feat!: …` ou `BREAKING CHANGE:` no corpo → versão maior (`1.2.0` → `2.0.0`)
+   - `[skip release]` na mensagem → não gera versão
+3. cria a tag `vX.Y.Z` e a **GitHub Release** com as notas geradas automaticamente;
+4. publica a imagem `ghcr.io/clevim/hphisto` (amd64 + arm64) com as tags `X.Y.Z`, `X.Y`, `latest` e `sha-…`.
+
+A primeira release usa a versão do `package.json`. PRs e outros branches passam pelo workflow **CI Checks**.
 
 ## 🐳 Docker
 
 ```bash
-# build + run
-docker compose up -d --build
+# run (imagem do GHCR)
+docker compose up -d
+
+# atualizar para a última versão
+docker compose pull && docker compose up -d
+
+# build local da imagem
+docker build -t hphisto:local .
 
 # logs
 docker compose logs -f

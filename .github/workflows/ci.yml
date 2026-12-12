@@ -1,28 +1,31 @@
 name: CI Checks
 
+# A main é testada pelo workflow de release; aqui ficam PRs e demais branches.
 on:
   pull_request:
     branches: ["main"]
+  push:
+    branches-ignore: ["main"]
   workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
-      - name: Syntax, HTML, JSX & Asset Checks
+      - name: Syntax, HTML, JSX, build & assets
         run: npm run check
 
-      - name: Run Automated Tests
+      - name: Testes automatizados
         run: npm test
