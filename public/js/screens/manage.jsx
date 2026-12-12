@@ -97,7 +97,7 @@ function PrinterModal({ store, editing, onClose }) {
         <Field label="Bico / hotend" hint="preço da troca"><NumberInput value={f.nozzleCost} min={0} step={5} onChange={v => set({ nozzleCost: v })} affixLeft={store.curSymbol()} /></Field>
         <Field label="Vida útil do bico" hint="kg impressos até trocar · 0 = ignorar"><NumberInput value={f.nozzleLifeKg} min={0} step={1} onChange={v => set({ nozzleLifeKg: v })} affix="kg" /></Field>
       </div>
-      {store.settings.moonkobra?.enabled && (
+      {store.isAdmin && store.settings.moonkobra?.enabled && (
         <div className="grid grid-2" style={{ gap: 14, marginTop: 8 }}>
           <Field label="MoonKobra URL (opcional)" hint="ex: porta 7126">
             <TextInput value={f.moonkobraUrl} onChange={v => set({ moonkobraUrl: v })} placeholder="http://192.168.1.50:7125" mono />

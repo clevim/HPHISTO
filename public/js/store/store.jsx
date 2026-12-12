@@ -4,6 +4,7 @@ const { useState, useEffect, useCallback, useRef, useMemo, createContext, useCon
 const STORE_KEY = 'calc3d_v1';
 const API = '/api/state';
 const IS_DEMO = new URLSearchParams(location.search).get('demo') === '1';
+const ADMIN_ONLY_SCREENS = new Set(['finance']);
 
 function normMaterial(m) {
   const src = m || {};
@@ -82,6 +83,27 @@ function StoreProvider({ children }) {
   const [state, setState] = useState(() => IS_DEMO ? (parseState(APP_DATA.DEMO_DATA) || makeDefault()) : loadState());
   const [orders, setOrders] = useState(() => IS_DEMO ? (APP_DATA.DEMO_DATA.orders || []) : []);
   const [loading, setLoading] = useState(!IS_DEMO);
+  // Conta logada e papel (admin | operador). Enquanto não se sabe o papel, o app
+  // esconde o que é só de admin (quem barra de verdade é o servidor).
+  const [me, setMe] = useState(() => IS_DEMO ? { id: 0, name: 'Demo', role: 'admin', mode: 'demo' } : null);
+  useEffect(() => {
+    if (IS_DEMO || me) return;
+    let alive = true;
+    let tries = 0;
+    let timer = null;
+    const load = () => {
+      fetch('/api/auth/me')
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (!alive) return;
+          if (d) setMe(d);
+          else if (++tries < 5) timer = setTimeout(load, 1500 * tries);
+        })
+        .catch(() => { if (alive && ++tries < 5) timer = setTimeout(load, 1500 * tries); });
+    };
+    load();
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [me]);
   const synced = useRef(false);
   const dirtySinceHydrate = useRef(false);
   const pendingSaveRef = useRef(false);
@@ -137,6 +159,7 @@ function StoreProvider({ children }) {
       .catch(() => {});
   }, []);
 
+  const ignoredWarned = useRef(false);
   const flushSave = useCallback((keepalive = false) => {
     if (IS_DEMO || !synced.current || !pendingSaveRef.current) return;
     pendingSaveRef.current = false;
@@ -161,6 +184,15 @@ function StoreProvider({ children }) {
         if (!r.ok && delBatch.length > 0) deletedClientIds.current.push(...delBatch);
         if (r.status === 401 && toast) toast.err('Sessão expirada — faça login novamente.');
         else if (!r.ok && toast) toast.err('Erro ao salvar alterações no servidor.');
+        else if (r.ok) {
+          // O servidor descarta mudanças fora do papel (ex.: operador mexendo em ajustes)
+          r.json().then(d => {
+            if (d && Array.isArray(d.ignored) && d.ignored.length && toast && !ignoredWarned.current) {
+              ignoredWarned.current = true;
+              toast.err('Alterações em ajustes/financeiro não foram salvas: só administradores podem mudar isso.');
+            }
+          }).catch(() => {});
+        }
       })
       .catch(() => {
         if (delBatch.length > 0) deletedClientIds.current.push(...delBatch);
@@ -276,6 +308,10 @@ function StoreProvider({ children }) {
     orders,
     loading,
     isDemo: IS_DEMO,
+    me,
+    isAdmin: !!me && me.role === 'admin',
+    // Telas que o operador não acessa (o servidor também bloqueia os dados)
+    canAccess: (screenId) => !ADMIN_ONLY_SCREENS.has(screenId) || (!!me && me.role === 'admin'),
     refreshOrders: fetchOrders,
     t: (key, params) => I18N.t(state.settings.lang, key, params),
     money: (v) => I18N.money(v, state.settings),
@@ -631,7 +667,7 @@ function StoreProvider({ children }) {
         }),
       }));
     },
-  }), [state, orders, loading, fetchOrders, patchOrderServer, toast]);
+  }), [state, orders, loading, me, fetchOrders, patchOrderServer, toast]);
 
   return React.createElement(StoreCtx.Provider, { value: api }, children);
 }

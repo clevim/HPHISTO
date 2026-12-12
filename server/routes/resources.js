@@ -4,6 +4,8 @@ const { safeMaterialCapacity, deductJobStock, syncOrderAfterJobDone } = require(
 const { sendNotification } = require('../notify');
 const { makeCRUD, uid, isPlainObject } = require('./crud');
 const { validateSettings } = require('../settings');
+const { isAdmin, requireAdmin } = require('../auth');
+const { redactSettings, redactPrinter, lockPrinterFields } = require('../roles');
 
 const router = express.Router();
 
@@ -26,7 +28,19 @@ printers.post('/:id/duplicate', (req, res) => {
   res.status(201).json(copy);
 });
 
-router.use('/printers', printers);
+// Operador não recebe a chave MoonKobra das impressoras e não altera URL/chave de integração
+router.use('/printers', (req, res, next) => {
+  if (isAdmin(req)) return next();
+  if (isPlainObject(req.body) && req.method !== 'GET') {
+    let id = '';
+    try { id = decodeURIComponent(req.path.split('/')[1] || ''); } catch { return res.status(400).json({ error: 'Id inválido' }); }
+    const old = id ? (readState().printers || []).find(p => p && p.id === id) : null;
+    req.body = lockPrinterFields(req.body, old);
+  }
+  const json = res.json.bind(res);
+  res.json = (v) => json(Array.isArray(v) ? v.map(redactPrinter) : redactPrinter(v));
+  next();
+}, printers);
 
 // ── Materiais ─────────────────────────────────────────────────────────────────
 
@@ -86,7 +100,7 @@ router.use('/quotes', makeCRUD('history', 'q_'));
 
 // ── Despesas / Fluxo de Caixa ─────────────────────────────────────────────────
 
-router.use('/expenses', makeCRUD('expenses', 'exp_'));
+router.use('/expenses', requireAdmin, makeCRUD('expenses', 'exp_'));
 
 // ── Agenda (Jobs) ─────────────────────────────────────────────────────────────
 
@@ -170,9 +184,12 @@ router.use('/clients', clients);
 
 // ── Configurações ─────────────────────────────────────────────────────────────
 
-router.get('/settings', (_req, res) => res.json(readState().settings || {}));
+router.get('/settings', (req, res) => {
+  const s = readState().settings || {};
+  res.json(isAdmin(req) ? s : redactSettings(s));
+});
 
-router.patch('/settings', (req, res) => {
+router.patch('/settings', requireAdmin, (req, res) => {
   if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Payload inválido' });
   const state = readState();
   const merged = { ...(state.settings || {}), ...req.body };
@@ -183,7 +200,7 @@ router.patch('/settings', (req, res) => {
   res.json(state.settings);
 });
 
-router.put('/settings', (req, res) => {
+router.put('/settings', requireAdmin, (req, res) => {
   if (!isPlainObject(req.body)) return res.status(400).json({ error: 'Payload inválido' });
   const err = validateSettings(req.body);
   if (err) return res.status(400).json({ error: err });
@@ -195,7 +212,7 @@ router.put('/settings', (req, res) => {
 
 // ── Teste de Notificações (Discord / Telegram / ntfy / Webhook) ───────────────
 
-router.post('/notify/test', async (req, res) => {
+router.post('/notify/test', requireAdmin, async (req, res) => {
   const state = readState();
   const url = String(req.body?.url || state.settings?.notifyWebhookUrl || '').trim();
   const result = await sendNotification(

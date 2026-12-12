@@ -6,6 +6,8 @@ const { db, readState, writeState, emptyState, syncOrderSeq, UPLOAD_DIR } = requ
 const { safeMaterialCapacity } = require('../stock');
 const { isPlainObject } = require('./crud');
 const { validateSettings } = require('../settings');
+const { isAdmin, requireAdmin } = require('../auth');
+const { viewStateFor, restorePrinterSecrets, lockPrinterIntegration, redactSettings } = require('../roles');
 
 const router = express.Router();
 
@@ -33,11 +35,15 @@ function validateStateShape(d) {
 
 // ── Estado completo ────────────────────────────────────────────────────────────
 
-router.get('/state', (_req, res) => res.json(readState()));
+router.get('/state', (req, res) => res.json(viewStateFor(req.user, readState())));
 
 router.put('/state', (req, res) => {
   const err = validateStateShape(req.body);
   if (err) return res.status(400).json({ error: err });
+  const admin = isAdmin(req);
+  if (req.body._wipeAll && !admin) {
+    return res.status(403).json({ error: 'Apenas administradores podem apagar todos os dados' });
+  }
 
   const saveTx = db.transaction(() => {
     const prev = readState();
@@ -148,11 +154,28 @@ router.put('/state', (req, res) => {
       }
     }
 
+    // Operador não altera configurações, financeiro nem a integração das impressoras:
+    // mantém o que está no servidor e avisa o app do que foi ignorado
+    const ignored = [];
+    if (!admin) {
+      if (isPlainObject(req.body.settings)
+        && JSON.stringify(req.body.settings) !== JSON.stringify(redactSettings(prev.settings))) {
+        ignored.push('settings');
+      }
+      if (Array.isArray(req.body.expenses) && req.body.expenses.length > 0) ignored.push('expenses');
+      incoming.settings = prev.settings;
+      incoming.expenses = prev.expenses;
+      incoming.printers = lockPrinterIntegration(incoming.printers, prev.printers);
+    } else {
+      incoming.printers = restorePrinterSecrets(incoming.printers, prev.printers);
+    }
+
     writeState(incoming);
+    return ignored;
   });
 
-  saveTx();
-  res.json({ ok: true });
+  const ignored = saveTx();
+  res.json(ignored.length ? { ok: true, ignored } : { ok: true });
 });
 
 // ── Cálculo (sem salvar) — delega para CALC compartilhado quando disponível ───
@@ -197,7 +220,7 @@ router.post('/calc', (req, res) => {
 
 // ── Export / Import ───────────────────────────────────────────────────────────
 
-router.get('/export', (_req, res) => {
+router.get('/export', requireAdmin, (_req, res) => {
   const state = readState();
   const orders = db.prepare('SELECT * FROM orders ORDER BY created_at DESC').all().map(r => ({
     id: r.id, os: r.os, name: r.customer_name, contact: r.contact,
@@ -221,7 +244,7 @@ router.get('/export', (_req, res) => {
   res.send(payload);
 });
 
-router.post('/import', (req, res) => {
+router.post('/import', requireAdmin, (req, res) => {
   const body = req.body;
   const d = body?.data ?? body;
   if (!isPlainObject(d)) return res.status(400).json({ error: 'Formato de backup inválido' });

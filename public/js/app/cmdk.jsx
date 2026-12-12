@@ -19,7 +19,7 @@ function CommandPalette({ store, navigate }) {
     { id: 'printers', icon: 'printer', label: t('nav_printers'), key: '8' },
     { id: 'materials', icon: 'layers', label: t('nav_materials'), key: '9' },
     { id: 'settings', icon: 'settings', label: t('nav_settings'), key: '0' },
-  ];
+  ].filter(n => store.canAccess(n.id));
 
   const commands = [];
   NAV.forEach(n => commands.push({ type: 'nav', id: n.id, icon: n.icon, label: n.label, hint: t('cmd_go'), key: n.key, run: () => navigate(n.id) }));

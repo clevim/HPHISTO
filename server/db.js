@@ -113,6 +113,12 @@ db.exec(`
   );
 `);
 
+// Papéis de usuário: contas que já existiam viram admin (ninguém perde acesso na atualização)
+(function migrateUsers() {
+  const cols = new Set(db.pragma('table_info(users)').map(c => c.name));
+  if (!cols.has('role')) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'");
+})();
+
 // Migração idempotente da tabela orders para campos do workflow completo
 (function migrateOrders() {
   const cols = new Set(db.pragma('table_info(orders)').map(c => c.name));
@@ -163,6 +169,59 @@ const _get = db.prepare('SELECT value FROM kv WHERE key = ?');
 const _set = db.prepare(
   'INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, unixepoch())'
 );
+const _del = db.prepare('DELETE FROM kv WHERE key = ?');
+
+// ── Coleções em tabelas próprias ──────────────────────────────────────────────
+// Cada coleção do estúdio vive numa tabela (uma linha por item). O item inteiro fica
+// em `data` (JSON) para não perder campos que o app adicionar no futuro; os campos
+// usados em filtros são colunas geradas e indexadas.
+// `key` é o id do item; itens sem id (ou com id repetido) recebem uma chave sintética.
+
+const COLLECTION_TABLES = {
+  printers: 'printers',
+  materials: 'materials',
+  history: 'quotes',
+  schedule: 'jobs',
+  catalog: 'catalog_items',
+  clients: 'clients',
+  expenses: 'expenses',
+};
+const COLLECTIONS = Object.keys(COLLECTION_TABLES);
+const SCHEMA_VERSION = 2;
+
+for (const table of Object.values(COLLECTION_TABLES)) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ${table} (
+      key         TEXT    PRIMARY KEY,
+      pos         INTEGER NOT NULL DEFAULT 0,
+      data        TEXT    NOT NULL CHECK (json_valid(data)),
+      updated_at  INTEGER DEFAULT (unixepoch()),
+      item_id     TEXT GENERATED ALWAYS AS (json_extract(data, '$.id')) VIRTUAL,
+      status      TEXT GENERATED ALWAYS AS (json_extract(data, '$.status')) VIRTUAL,
+      client_id   TEXT GENERATED ALWAYS AS (json_extract(data, '$.clientId')) VIRTUAL,
+      printer_id  TEXT GENERATED ALWAYS AS (json_extract(data, '$.printerId')) VIRTUAL,
+      material_id TEXT GENERATED ALWAYS AS (json_extract(data, '$.materialId')) VIRTUAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_${table}_pos ON ${table}(pos);
+    CREATE INDEX IF NOT EXISTS idx_${table}_status ON ${table}(status);
+    CREATE INDEX IF NOT EXISTS idx_${table}_client ON ${table}(client_id);
+  `);
+}
+
+const _stmts = {};
+for (const [col, table] of Object.entries(COLLECTION_TABLES)) {
+  _stmts[col] = {
+    all: db.prepare(`SELECT key, pos, data FROM ${table} ORDER BY pos, key`),
+    get: db.prepare(`SELECT key, pos, data FROM ${table} WHERE key = ?`),
+    maxPos: db.prepare(`SELECT COALESCE(MAX(pos), -1) AS m FROM ${table}`),
+    upsert: db.prepare(
+      `INSERT INTO ${table} (key, pos, data, updated_at) VALUES (?, ?, ?, unixepoch())
+       ON CONFLICT(key) DO UPDATE SET pos = excluded.pos, data = excluded.data, updated_at = unixepoch()`
+    ),
+    del: db.prepare(`DELETE FROM ${table} WHERE key = ?`),
+    count: db.prepare(`SELECT COUNT(*) AS c FROM ${table}`),
+  };
+}
 
 function emptyState() {
   return {
@@ -171,36 +230,178 @@ function emptyState() {
   };
 }
 
-function readState() {
-  const row = _get.get('state');
-  if (!row) return emptyState();
-  let parsed;
-  try {
-    parsed = JSON.parse(row.value);
-  } catch (err) {
-    console.error('[hphisto] Erro ao interpretar estado JSON do SQLite:', err.message);
-    throw new Error('Corrupted state JSON in database');
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return emptyState();
-  }
-  const base = emptyState();
-  return {
-    printers: Array.isArray(parsed.printers) ? parsed.printers : base.printers,
-    materials: Array.isArray(parsed.materials) ? parsed.materials : base.materials,
-    history: Array.isArray(parsed.history) ? parsed.history : base.history,
-    schedule: Array.isArray(parsed.schedule) ? parsed.schedule : base.schedule,
-    catalog: Array.isArray(parsed.catalog) ? parsed.catalog : base.catalog,
-    clients: Array.isArray(parsed.clients) ? parsed.clients : base.clients,
-    expenses: Array.isArray(parsed.expenses) ? parsed.expenses : base.expenses,
-    settings: (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings))
-      ? parsed.settings : base.settings,
-  };
+function itemKey(item, index, seen) {
+  const id = item && (typeof item.id === 'string' || typeof item.id === 'number') ? String(item.id) : '';
+  let key = id && !id.startsWith('~') ? id : `~${index}`;
+  if (seen.has(key)) key = `${key}~${index}`;
+  seen.add(key);
+  return key;
 }
 
-function writeState(state) {
-  _set.run('state', JSON.stringify(state));
+function parseRow(collection, row) {
+  try {
+    const v = JSON.parse(row.data);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch {
+    console.error(`[hphisto] Item ilegível em ${collection} (${row.key}); ignorado`);
+    return null;
+  }
 }
+
+function readCollection(collection) {
+  const st = _stmts[collection];
+  if (!st) throw new Error(`Coleção desconhecida: ${collection}`);
+  return st.all.all().map(r => parseRow(collection, r)).filter(Boolean);
+}
+
+function readSettings() {
+  const row = _get.get('settings');
+  if (!row) return {};
+  try {
+    const v = JSON.parse(row.value);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    console.error('[hphisto] Configurações ilegíveis no banco; usando padrão');
+    return {};
+  }
+}
+
+function readState() {
+  const out = emptyState();
+  for (const col of COLLECTIONS) out[col] = readCollection(col);
+  out.settings = readSettings();
+  return out;
+}
+
+// Grava só o que mudou: compara cada item com a linha atual (mesmo JSON e mesma posição = nada a fazer)
+function writeCollectionRaw(collection, items) {
+  const st = _stmts[collection];
+  const current = new Map(st.all.all().map(r => [r.key, r]));
+  const seen = new Set();
+  const list = Array.isArray(items) ? items : [];
+  let changed = 0;
+  list.forEach((item, i) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+    const key = itemKey(item, i, seen);
+    const data = JSON.stringify(item);
+    const cur = current.get(key);
+    current.delete(key);
+    if (cur && cur.data === data && Number(cur.pos) === i) return;
+    st.upsert.run(key, i, data);
+    changed++;
+  });
+  for (const key of current.keys()) {
+    st.del.run(key);
+    changed++;
+  }
+  return changed;
+}
+
+const writeCollection = db.transaction((collection, items) => writeCollectionRaw(collection, items));
+
+const writeState = db.transaction((state) => {
+  const s = state || {};
+  for (const col of COLLECTIONS) {
+    if (Array.isArray(s[col])) writeCollectionRaw(col, s[col]);
+  }
+  const settings = s.settings && typeof s.settings === 'object' && !Array.isArray(s.settings) ? s.settings : {};
+  const json = JSON.stringify(settings);
+  const cur = _get.get('settings');
+  if (!cur || cur.value !== json) _set.run('settings', json);
+});
+
+// Operações de um item só (usadas pelas rotas REST de CRUD)
+function getItem(collection, id) {
+  const st = _stmts[collection];
+  const row = st.get.get(String(id));
+  return row ? parseRow(collection, row) : null;
+}
+
+const appendItem = db.transaction((collection, item) => {
+  const st = _stmts[collection];
+  const key = String(item.id);
+  if (st.get.get(key)) throw new Error(`Item duplicado em ${collection}: ${key}`);
+  st.upsert.run(key, st.maxPos.get().m + 1, JSON.stringify(item));
+  return item;
+});
+
+const replaceItem = db.transaction((collection, id, item) => {
+  const st = _stmts[collection];
+  const row = st.get.get(String(id));
+  if (!row) return false;
+  st.upsert.run(String(id), row.pos, JSON.stringify(item));
+  return true;
+});
+
+// ── Migração do estado antigo (um JSON único em kv.state) para as tabelas ──────
+// Roda em toda inicialização: se existir kv.state (banco antigo, ou uma versão antiga
+// usada depois de atualizar), decide qual cópia é a mais recente. Nada é apagado sem backup.
+const _kvRow = db.prepare('SELECT value, updated_at FROM kv WHERE key = ?');
+
+function snapshotTables() {
+  return JSON.stringify({ ...Object.fromEntries(COLLECTIONS.map(c => [c, readCollection(c)])), settings: readSettings() });
+}
+
+function newestTableWrite() {
+  let max = 0;
+  for (const table of Object.values(COLLECTION_TABLES)) {
+    const r = db.prepare(`SELECT MAX(updated_at) AS m FROM ${table}`).get();
+    if (r && Number(r.m) > max) max = Number(r.m);
+  }
+  const st = _kvRow.get('settings');
+  if (st && Number(st.updated_at) > max) max = Number(st.updated_at);
+  return max;
+}
+
+function migrateLegacyState() {
+  const row = _kvRow.get('state');
+  if (!row) {
+    if (Number((_get.get('schema_version') || {}).value || 0) < SCHEMA_VERSION) _set.run('schema_version', String(SCHEMA_VERSION));
+    return { action: 'none' };
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  return db.transaction(() => {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(row.value);
+    } catch (err) {
+      console.error('[hphisto] Estado antigo ilegível; guardado em kv.state_legacy_corrupt:', err.message);
+      _set.run('state_legacy_corrupt', row.value);
+      _del.run('state');
+      _set.run('schema_version', String(SCHEMA_VERSION));
+      return { action: 'corrupt' };
+    }
+    const p = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    const legacy = {
+      ...Object.fromEntries(COLLECTIONS.map(c => [c, Array.isArray(p[c]) ? p[c] : []])),
+      settings: p.settings && typeof p.settings === 'object' && !Array.isArray(p.settings) ? p.settings : {},
+    };
+    const tablesEmpty = COLLECTIONS.every(c => _stmts[c].count.get().c === 0) && !_get.get('settings');
+    const legacyNewer = Number(row.updated_at || 0) >= newestTableWrite();
+    let action;
+    if (tablesEmpty) {
+      action = 'imported';
+    } else if (legacyNewer) {
+      // Ex.: voltou para uma versão antiga, usou e atualizou de novo: o kv.state é o mais recente
+      _set.run(`state_tables_backup_${stamp}`, snapshotTables());
+      action = 'replaced';
+      console.warn(`[hphisto] kv.state é mais recente que as tabelas; tabelas anteriores guardadas em kv.state_tables_backup_${stamp}`);
+    } else {
+      action = 'kept';
+      console.warn(`[hphisto] kv.state mais antigo que as tabelas foi ignorado e guardado em kv.state_legacy_backup_${stamp}`);
+    }
+    if (action !== 'kept') {
+      // writeState sincroniza cada tabela com a lista (remove o que não está no kv.state)
+      writeState(legacy);
+      console.log(`[hphisto] Estado migrado para tabelas (backup em kv.state_legacy_backup_${stamp})`);
+    }
+    _set.run(`state_legacy_backup_${stamp}`, row.value);
+    _del.run('state');
+    _set.run('schema_version', String(SCHEMA_VERSION));
+    return { action };
+  })();
+}
+migrateLegacyState();
 
 const nextOrderOs = db.transaction(() => {
   const row = _get.get('order_seq');
@@ -246,5 +447,7 @@ function ensureUploadDir() {
 
 module.exports = {
   db, readState, writeState, emptyState, nextOrderOs, syncOrderSeq,
+  COLLECTIONS, COLLECTION_TABLES, readCollection, writeCollection, readSettings,
+  getItem, appendItem, replaceItem, migrateLegacyState,
   DB_PATH, UPLOAD_DIR, ensureUploadDir,
 };

@@ -31,6 +31,7 @@ class ErrorBoundary extends React.Component {
 }
 
 function OrbitLauncher({ navigate, active, t, onNewQuote, unreadOrders }) {
+  const store = useStore();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -52,7 +53,7 @@ function OrbitLauncher({ navigate, active, t, onNewQuote, unreadOrders }) {
     { id: 'printers', icon: 'printer', label: t('nav_printers') },
     { id: 'materials', icon: 'layers', label: t('nav_materials') },
     { id: 'settings', icon: 'settings', label: t('nav_settings') },
-  ];
+  ].filter(n => store.canAccess(n.id));
   const A0 = 180, A1 = 258, Rnav = 228;
   const rad = (d) => d * Math.PI / 180;
   const pos = (deg, r) => ({ dx: Math.cos(rad(deg)) * r, dy: Math.sin(rad(deg)) * r });
@@ -98,6 +99,7 @@ function OrbitLauncher({ navigate, active, t, onNewQuote, unreadOrders }) {
 }
 
 function MobileDock({ navigate, active, t, unreadOrders }) {
+  const store = useStore();
   const [moreOpen, setMoreOpen] = useState(false);
   const primary = [
     { id: 'dash', icon: 'grid', label: t('nav_dash') },
@@ -113,7 +115,7 @@ function MobileDock({ navigate, active, t, unreadOrders }) {
     { id: 'printers', icon: 'printer', label: t('nav_printers') },
     { id: 'materials', icon: 'layers', label: t('nav_materials') },
     { id: 'settings', icon: 'settings', label: t('nav_settings') },
-  ];
+  ].filter(n => store.canAccess(n.id));
   const isMoreActive = secondary.some(x => x.id === active);
 
   return (
@@ -226,7 +228,9 @@ function App() {
   else if (screen === 'orders') content = <OrdersScreen onNavigate={navigate} />;
   else if (screen === 'calc') content = <CalculatorScreen key={params.loadKey || params.fresh || 'main'} initial={params.loadInput} onNavigate={navigate} />;
   else if (screen === 'history') content = <HistoryScreen onNavigate={navigate} flash={params.flash} />;
-  else if (screen === 'finance') content = <FinanceScreen onNavigate={navigate} />;
+  else if (screen === 'finance') content = store.canAccess('finance')
+    ? <FinanceScreen onNavigate={navigate} />
+    : <div className="page"><div className="empty"><Icon name="coins" /><p>Sem acesso ao Financeiro. Peça a um administrador do estúdio para ver despesas e DRE.</p></div></div>;
   else if (screen === 'catalog') content = <CatalogScreen onNavigate={navigate} flash={params.flash} />;
   else if (screen === 'clients') content = <ClientsScreen onNavigate={navigate} />;
   else if (screen === 'schedule') content = (

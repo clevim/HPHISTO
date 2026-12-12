@@ -90,14 +90,26 @@ Copie `.env.example` para `.env` e ajuste conforme necessário:
 | `TRUST_PROXY` | _(vazio)_ · `1` no compose | Quantos proxies confiar (necessário atrás de nginx/Traefik para o rate-limit ver o IP real) |
 | `HFSTO_IMAGE` | `ghcr.io/clevim/hphisto:latest` | Imagem usada pelo `docker-compose.yml` (fixe uma versão, ex.: `:1.2.0`) |
 
-**Como funciona o acesso:** o primeiro cadastro (`/cadastro`) cria a conta do dono. Depois disso o cadastro público fecha. Novos usuários são criados em **Ajustes → Usuários** (ou com o `API_TOKEN`). Todos os usuários têm o mesmo acesso ao estúdio. Fora de produção, sem usuários e sem token, a API fica aberta para facilitar o desenvolvimento.
+**Como funciona o acesso:** o primeiro cadastro (`/cadastro`) cria a conta do dono, como administrador. Depois disso o cadastro público fecha. Novos usuários são criados em **Ajustes → Usuários** (ou com o `API_TOKEN`). Fora de produção, sem usuários e sem token, a API fica aberta para facilitar o desenvolvimento.
 
-**Esqueceu a senha?** Outro usuário pode redefini-la em Ajustes → Usuários. Se ninguém consegue entrar, rode no servidor:
+**Papéis:**
+
+| Papel | Acesso |
+|---|---|
+| **Administrador** | Tudo: Financeiro, Ajustes, usuários, backups e integrações |
+| **Operador** | Produção: pedidos, orçamentos, calculadora, agenda, clientes, catálogo, impressoras e filamentos. Não acessa Financeiro (despesas e DRE), Ajustes, usuários e backups, não vê as chaves de integração e não muda o endereço/chave MoonKobra das impressoras |
+
+O servidor aplica as regras (não só a tela). Contas que existiam antes dos papéis viram administrador. O `API_TOKEN` tem acesso de administrador. O estúdio nunca fica sem administrador: o último não pode ser removido nem rebaixado, e quem é rebaixado tem as sessões encerradas.
+
+**Esqueceu a senha?** Um administrador pode redefini-la em Ajustes → Usuários. Se ninguém consegue entrar, rode no servidor:
 
 ```bash
 node server/reset-password.js voce@email.com            # gera uma senha nova e mostra na tela
-docker exec -it -u node hfsto node server/reset-password.js voce@email.com   # no Docker
+node server/reset-password.js voce@email.com --admin    # idem, e torna a conta administradora
+docker exec -it -u node hfsto node server/reset-password.js voce@email.com --admin   # no Docker
 ```
+
+**Banco de dados:** cada coleção (impressoras, materiais, orçamentos, agenda, catálogo, clientes, despesas) tem sua tabela, uma linha por item. O item fica em JSON na coluna `data`, com `status`, `client_id`, `printer_id` e `material_id` indexados. Na primeira inicialização desta versão, o estado antigo (um JSON único em `kv.state`) é migrado sozinho e uma cópia fica em `kv.state_legacy_backup_<data>`. Se você voltar para uma versão antiga e depois atualizar de novo, o servidor usa a cópia mais recente e guarda a outra como backup. Para mudar de versão com segurança, faça antes um backup em Ajustes → Backup.
 
 Gere um token seguro:
 
@@ -114,6 +126,8 @@ A API expõe todas as operações do app via HTTP. A autenticação funciona em 
 
 Não exigem autenticação: `/api/health`, `/api/auth/*`, `/api/public/*`, `POST /api/orders` e `POST /api/orders/upload` (pedido pelo balcão), além do webhook do MoonKobra (protegido pelo secret).
 
+Só administrador (operador recebe `403`): `/api/users`, `/api/expenses`, `PUT`/`PATCH /api/settings`, `/api/export`, `/api/import` e `/api/notify/test`. Para o operador, `GET /api/state` e `GET /api/settings` vêm sem despesas e com as chaves trocadas por um valor oculto. Num `PUT /api/state` de operador, mudanças em configurações e despesas são ignoradas e a resposta traz `ignored: [...]`.
+
 #### Conta `/api/auth`
 | Método | Rota | Descrição |
 |---|---|---|
@@ -126,10 +140,11 @@ Não exigem autenticação: `/api/health`, `/api/auth/*`, `/api/public/*`, `POST
 #### Usuários `/api/users`
 | Método | Rota | Descrição |
 |---|---|---|
-| `GET` | `/api/users` | Listar usuários |
-| `POST` | `/api/users` | Criar `{ email, password, name }` |
+| `GET` | `/api/users` | Listar usuários (só administrador, como todas desta seção) |
+| `POST` | `/api/users` | Criar `{ email, password, name, role }` (`role`: `admin` ou `operador`, padrão `operador`) |
+| `PATCH` | `/api/users/:id` | Trocar o papel `{ role }` |
 | `POST` | `/api/users/:id/password` | Redefinir a senha `{ password }` (encerra as sessões do usuário) |
-| `DELETE` | `/api/users/:id` | Remover (não remove a si mesmo nem o último usuário) |
+| `DELETE` | `/api/users/:id` | Remover (não remove a si mesmo, o último usuário nem o último administrador) |
 
 #### Pedidos `/api/orders`
 | Método | Rota | Descrição |
@@ -309,7 +324,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 hphisto/
 ├── server.js                      → Express: rotas HTML, segurança, montagem da API
 ├── server/
-│   ├── db.js                      → SQLite (estado em JSON + tabelas users/sessions/orders)
+│   ├── db.js                      → SQLite (uma tabela por coleção + users/sessions/orders, migração automática)
+│   ├── roles.js                   → o que cada papel vê (segredos ocultos, financeiro)
 │   ├── auth.js                    → senhas, sessões, rate-limit, middleware de auth
 │   ├── settings.js                → validação das configurações
 │   ├── reset-password.js          → CLI para redefinir senha

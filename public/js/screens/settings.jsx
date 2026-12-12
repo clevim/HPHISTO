@@ -23,20 +23,10 @@ function OperatorCard({ store }) {
   const { confirm, toast } = useToast();
   const s = store.settings;
   const en = s.lang === 'en';
-  const [me, setMe] = useState(null);
+  const me = store.isDemo ? null : store.me;
   const [pwModal, setPwModal] = useState(false);
   const [curPw, setCurPw] = useState('');
   const [newPw, setNewPw] = useState('');
-
-  useEffect(() => {
-    if (store.isDemo) return;
-    const ctrl = new AbortController();
-    fetch('/api/auth/me', { signal: ctrl.signal })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d) setMe(d); })
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [store.isDemo]);
 
   const name = (me?.name || s.contactName || '').trim() || (en ? 'Operator' : 'Operador');
   const initials = (name.split(/\s+/).slice(0, 2).map(w => w[0]).join('') || 'OP').toUpperCase();
@@ -84,7 +74,7 @@ function OperatorCard({ store }) {
         <div className="op-name">{name}</div>
         <div className="op-handle mono">{handle}</div>
         <div className="op-tags">
-          <span className="op-role">{store.isDemo ? 'DEMO' : (en ? 'CHIEF OPERATOR' : 'OPERADOR-CHEFE')}</span>
+          <span className="op-role">{store.isDemo ? 'DEMO' : (store.isAdmin ? (en ? 'ADMIN' : 'ADMINISTRADOR') : (en ? 'OPERATOR' : 'OPERADOR'))}</span>
           <span className="op-session"><i />{store.isDemo ? 'PREVIEW' : (en ? 'ACTIVE SESSION' : 'SESSÃO ATIVA')}</span>
         </div>
       </div>
@@ -119,11 +109,12 @@ function OperatorCard({ store }) {
   );
 }
 
-// Usuários do estúdio — todos têm o mesmo acesso; aqui se cria, redefine senha e remove
+// Usuários do estúdio (só admin): cria, troca o papel, redefine senha e remove.
+// admin = tudo · operador = produção, sem financeiro, ajustes, usuários e backups
 function UsersPanel({ store }) {
   const { toast, confirm, prompt } = useToast();
   const [users, setUsers] = useState(null);
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'operador' });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -149,7 +140,7 @@ function UsersPanel({ store }) {
     try {
       await api('/api/users', { method: 'POST', body: JSON.stringify(form) });
       toast.ok(`Usuário ${form.email} criado`);
-      setForm({ name: '', email: '', password: '' });
+      setForm({ name: '', email: '', password: '', role: 'operador' });
       load();
     } catch (err) {
       toast.err(err.message);
@@ -164,6 +155,16 @@ function UsersPanel({ store }) {
     try {
       await api(`/api/users/${u.id}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
       toast.ok('Senha redefinida — as sessões desse usuário foram encerradas.');
+    } catch (err) {
+      toast.err(err.message);
+    }
+  };
+
+  const setRole = async (u, role) => {
+    try {
+      await api(`/api/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ role }) });
+      toast.ok(`${u.email} agora é ${role === 'admin' ? 'administrador' : 'operador'}`);
+      load();
     } catch (err) {
       toast.err(err.message);
     }
@@ -193,7 +194,15 @@ function UsersPanel({ store }) {
               <b>{u.name || u.email}</b>{u.isMe && <span className="mono" style={{ marginLeft: 6, fontSize: 11, color: 'var(--accent)' }}>(você)</span>}
               <div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{u.email}</div>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              {u.isMe
+                ? <span className="tag mono">{u.role === 'admin' ? 'Administrador' : 'Operador'}</span>
+                : (
+                  <div className="segmented" role="group" aria-label={`Papel de ${u.email}`}>
+                    <button type="button" className={u.role === 'admin' ? 'on' : ''} onClick={() => u.role !== 'admin' && setRole(u, 'admin')}>Admin</button>
+                    <button type="button" className={u.role !== 'admin' ? 'on' : ''} onClick={() => u.role === 'admin' && setRole(u, 'operador')}>Operador</button>
+                  </div>
+                )}
               {!u.isMe && <Button size="sm" variant="ghost" onClick={() => resetPw(u)}>Redefinir senha</Button>}
               {!u.isMe && <Button size="sm" variant="ghost" icon="x" onClick={() => remove(u)}>Remover</Button>}
             </div>
@@ -204,7 +213,18 @@ function UsersPanel({ store }) {
         <Field label="Nome"><TextInput value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} /></Field>
         <Field label="E-mail"><TextInput type="email" value={form.email} onChange={v => setForm(f => ({ ...f, email: v }))} /></Field>
         <Field label="Senha inicial"><TextInput type="password" value={form.password} onChange={v => setForm(f => ({ ...f, password: v }))} /></Field>
+        <Field label="Papel">
+          <Select value={form.role} onChange={v => setForm(f => ({ ...f, role: v }))}>
+            <option value="operador">Operador</option>
+            <option value="admin">Administrador</option>
+          </Select>
+        </Field>
         <Button variant="primary" icon="plus" disabled={!canAdd} onClick={add}>Adicionar</Button>
+      </div>
+      <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 10 }}>
+        Operador: pedidos, orçamentos (com custo e lucro de cada peça), agenda, clientes, catálogo,
+        impressoras e filamentos. Não acessa a tela Financeiro (despesas e DRE), Ajustes, usuários,
+        backups nem as chaves e endereços de integração.
       </div>
     </DeckPanel>
   );
@@ -416,6 +436,15 @@ function SettingsScreen() {
   const webhookUrl = mk.webhookSecret
     ? `${window.location.origin}/api/integrations/moonkobra/webhook?secret=${encodeURIComponent(mk.webhookSecret)}`
     : '';
+
+  if (!store.isAdmin) {
+    return (
+      <div className="page page-narrow stack" style={{ gap: 18 }}>
+        <OperatorCard store={store} />
+        <div className="empty"><Icon name="settings" /><p>{store.me ? 'As configurações do estúdio ficam com os administradores.' : 'Carregando permissões…'}</p></div>
+      </div>
+    );
+  }
 
   return (
     <div className="page page-narrow stack" style={{ gap: 18 }}>

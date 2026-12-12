@@ -4,16 +4,16 @@ const {
   hashPassword, verifyPassword, dummyVerifyWork,
   createSession, getUserFromSession, userCount,
   checkBearerToken, loginLimiter, signupLimiter, auth,
-  validateNewUser, validatePassword,
+  validateNewUser, validatePassword, normalizeRole,
   API_TOKEN, COOKIE_SECURE, SESSION_TTL,
 } = require('../auth');
 
 const router = express.Router();
 
-const _getUserById = db.prepare('SELECT id, email, name, created_at FROM users WHERE id = ?');
+const _getUserById = db.prepare('SELECT id, email, name, role, created_at FROM users WHERE id = ?');
 const _getUserByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
 const _getUserIdByEmail = db.prepare('SELECT id FROM users WHERE email = ?');
-const _insertUser = db.prepare('INSERT INTO users (email, name, password_hash) VALUES (?, ?, ?)');
+const _insertUser = db.prepare("INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'admin')");
 const _deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?');
 const _updatePassword = db.prepare('UPDATE users SET password_hash = ? WHERE id = ?');
 const _revokeOtherSessions = db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?');
@@ -34,14 +34,14 @@ router.get('/me', (req, res) => {
   const userId = getUserFromSession(sessId);
   if (userId) {
     const user = _getUserById.get(userId);
-    if (user) return res.json({ ...user, mode: 'session' });
+    if (user) return res.json({ ...user, role: normalizeRole(user.role), mode: 'session' });
   }
   if (checkBearerToken(req)) {
-    return res.json({ id: 0, email: 'operator@hosto.local', name: 'Operador', mode: 'token' });
+    return res.json({ id: 0, email: 'operator@hosto.local', name: 'Token de API', role: 'admin', mode: 'token' });
   }
   const count = userCount();
   if (process.env.NODE_ENV !== 'production' && !API_TOKEN && count === 0) {
-    return res.json({ id: 0, email: 'dev@hphisto.local', name: 'Modo Local', mode: 'dev' });
+    return res.json({ id: 0, email: 'dev@hphisto.local', name: 'Modo Local', role: 'admin', mode: 'dev' });
   }
   res.status(401).json({ error: 'not authenticated', hasUsers: count > 0 });
 });

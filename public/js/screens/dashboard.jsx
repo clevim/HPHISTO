@@ -31,7 +31,7 @@ function SpoolHub({ store, onNavigate }) {
     { id: 'printers', icon: 'printer', label: t('nav_printers') },
     { id: 'materials', icon: 'layers', label: t('nav_materials') },
     { id: 'settings', icon: 'settings', label: t('nav_settings') },
-  ];
+  ].filter(n => store.canAccess(n.id));
   const N = nodes.length;
   const polar = (r, i) => {
     const a = (-90 + i * (360 / N)) * Math.PI / 180;
@@ -225,7 +225,7 @@ function DashboardScreen({ onNavigate }) {
             <SectionLabel>{monthTitle}</SectionLabel>
           </div>
           <div className="flex flex-wrap" style={{ gap: 8 }}>
-            <Button variant="subtle" size="sm" icon="coins" onClick={() => onNavigate('finance')}>{t('nav_finance')}</Button>
+            {store.canAccess('finance') && <Button variant="subtle" size="sm" icon="coins" onClick={() => onNavigate('finance')}>{t('nav_finance')}</Button>}
             <Button variant="primary" size="sm" icon="plus" onClick={() => onNavigate('calc')}>{t('new_quote')}</Button>
           </div>
         </div>
@@ -242,12 +242,12 @@ function DashboardScreen({ onNavigate }) {
             </span>
           </div>
 
-          <button type="button" className="kpi kpi-click" onClick={() => onNavigate('finance')}>
+          <button type="button" className={'kpi' + (store.canAccess('finance') ? ' kpi-click' : '')} disabled={!store.canAccess('finance')} onClick={() => onNavigate('finance')}>
             <div>
               <span className="kpi-label">{t('kpi_profit')}</span>
               <span className="kpi-val" style={{ color: 'var(--good)' }}>{store.money(profit)}</span>
             </div>
-            <span className="kpi-sub mono">{t('nav_finance')} & DRE ▸</span>
+            {store.canAccess('finance') && <span className="kpi-sub mono">{t('nav_finance')} & DRE ▸</span>}
           </button>
 
           <div className="kpi">

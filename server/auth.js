@@ -73,6 +73,14 @@ const _getSessionUser = db.prepare(
 );
 const _pruneSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= unixepoch()');
 const _countUsers = db.prepare('SELECT COUNT(*) as c FROM users');
+const _getUserRole = db.prepare('SELECT id, role FROM users WHERE id = ?');
+
+// admin: tudo. operador: produção (pedidos, orçamentos, agenda, clientes, catálogo, estoque),
+// sem financeiro, configurações, usuários, backups e chaves secretas.
+const ROLES = ['admin', 'operador'];
+function normalizeRole(r) {
+  return ROLES.includes(r) ? r : 'operador';
+}
 
 let sessionOps = 0;
 
@@ -142,18 +150,43 @@ function checkBearerToken(req) {
 
 // ── Middleware de autenticação ────────────────────────────────────────────────
 
-function auth(req, res, next) {
+// Quem está fazendo a requisição: { id, role, mode } ou null
+function resolveActor(req) {
   // 1. Sessão de usuário (contas cadastradas)
   const sessId = req.cookies?.hfsto_sess;
-  if (sessId && getUserFromSession(sessId)) return next();
+  const userId = sessId ? getUserFromSession(sessId) : null;
+  if (userId) {
+    const u = _getUserRole.get(userId);
+    if (u) return { id: u.id, role: normalizeRole(u.role), mode: 'session' };
+  }
 
-  // 2. Bearer API_TOKEN
-  if (checkBearerToken(req)) return next();
+  // 2. Bearer API_TOKEN (integrações e scripts) tem acesso total
+  if (checkBearerToken(req)) return { id: 0, role: 'admin', mode: 'token' };
 
   // 3. Modo aberto: apenas em desenvolvimento quando não há API_TOKEN nem usuários cadastrados
-  if (process.env.NODE_ENV !== 'production' && !API_TOKEN && userCount() === 0) return next();
+  if (process.env.NODE_ENV !== 'production' && !API_TOKEN && userCount() === 0) {
+    return { id: 0, role: 'admin', mode: 'dev' };
+  }
+  return null;
+}
 
-  res.status(401).json({ error: 'Unauthorized' });
+function auth(req, res, next) {
+  const actor = resolveActor(req);
+  if (!actor) return res.status(401).json({ error: 'Unauthorized' });
+  req.user = actor;
+  next();
+}
+
+function isAdmin(req) {
+  return !!(req.user && req.user.role === 'admin');
+}
+
+function requireAdmin(req, res, next) {
+  const actor = req.user || resolveActor(req);
+  if (!actor) return res.status(401).json({ error: 'Unauthorized' });
+  req.user = actor;
+  if (actor.role !== 'admin') return res.status(403).json({ error: 'Apenas administradores podem fazer isso' });
+  next();
 }
 
 module.exports = {
@@ -162,6 +195,6 @@ module.exports = {
   hashPassword, verifyPassword, dummyVerifyWork,
   EMAIL_RE, validateNewUser, validatePassword,
   createSession, getUserFromSession, userCount,
-  auth,
+  ROLES, normalizeRole, resolveActor, auth, isAdmin, requireAdmin,
   makeRateLimiter, loginLimiter, signupLimiter, orderLimiter, publicLimiter,
 };
