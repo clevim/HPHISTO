@@ -20,3 +20,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# gerados por scripts/build.js
+public/dist/
+public/vendor/

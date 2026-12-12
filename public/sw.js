@@ -1,5 +1,5 @@
 /* HΦSTO service worker — offline apenas para assets estáticos (nunca cacheia /api/* nem HTML autenticado) */
-const CACHE = 'hfsto-v5';
+const CACHE = 'hfsto-v6';
 const ASSETS = [
   './styles.css',
   './manifest.webmanifest',
@@ -14,26 +14,11 @@ const ASSETS = [
   './js/core/extras.js',
   './js/core/nfc.js',
   './js/core/pix.js',
-  './js/store/store.jsx',
-  './js/ui/ui.jsx',
-  './js/ui/buildviz.jsx',
-  './js/ui/spool3d.jsx',
-  './js/screens/detailed.jsx',
-  './js/screens/calculator.jsx',
-  './js/screens/manage.jsx',
-  './js/screens/orders.jsx',
-  './js/app/nfc-modal.jsx',
-  './js/screens/calendar.jsx',
-  './js/screens/catalog.jsx',
-  './js/screens/clients.jsx',
-  './js/screens/compare.jsx',
-  './js/screens/dashboard.jsx',
-  './js/screens/finance.jsx',
-  './js/screens/history.jsx',
-  './js/screens/quote.jsx',
-  './js/screens/settings.jsx',
-  './js/app/app.jsx',
-  './js/app/cmdk.jsx',
+  './dist/app.js',
+  './vendor/react.production.min.js',
+  './vendor/react-dom.production.min.js',
+  './vendor/qrcode.js',
+  './vendor/three.module.min.js',
 ];
 
 self.addEventListener('install', (e) => {

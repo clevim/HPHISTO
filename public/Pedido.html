@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#1a1206" />
   <link rel="stylesheet" href="/styles.css" />
   <script type="module">
-    import('https://unpkg.com/three@0.170.0/build/three.module.min.js')
+    import('/vendor/three.module.min.js')
       .then((THREE) => { window.THREE = THREE; window.dispatchEvent(new Event('hfsto:three-ready')); })
       .catch(() => {});
   </script>

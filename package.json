@@ -5,7 +5,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js",
+    "dev": "npm run build && node --watch server.js",
+    "build": "node scripts/build.js",
+    "prestart": "node scripts/build.js",
     "test": "node --test tests/*.test.js",
     "check": "node scripts/check-all.js"
   },
@@ -13,5 +15,12 @@
     "better-sqlite3": "^11.10.0",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "qrcode-generator": "^1.4.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0"
   }
 }

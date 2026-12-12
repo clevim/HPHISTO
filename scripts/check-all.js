@@ -198,7 +198,30 @@ for (const f of jsxFiles) {
 }
 console.log(`[check] JSX sanity ok: ${jsxFiles.length} arquivos`);
 
-// 4. SW ASSETS e index.html script tags existem em disco
+// 4. Build do frontend (gera dist/ e vendor/) + todo .jsx precisa estar no bundle
+const { build, JSX_ORDER } = require('./build');
+try {
+  build();
+} catch (e) {
+  console.error('BUILD ERROR:', e.message);
+  failures++;
+}
+const NOT_BUNDLED = new Set(['public/js/app/tweaks-app.jsx', 'public/js/ui/tweaks-panel.jsx']); // painel de tweaks não é carregado pelo app
+for (const f of jsxFiles) {
+  const rel = path.relative(ROOT, f).split(path.sep).join('/');
+  if (!NOT_BUNDLED.has(rel) && !JSX_ORDER.includes(rel.replace(/^public\//, ''))) {
+    console.error('JSX FORA DO BUNDLE (adicione em scripts/build.js):', rel);
+    failures++;
+  }
+}
+for (const rel of htmlFiles) {
+  if (/https:\/\/unpkg\.com/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) {
+    console.error('CDN EXTERNO em', rel, '— use public/vendor/ via scripts/build.js');
+    failures++;
+  }
+}
+
+// 5. SW ASSETS e index.html script tags existem em disco
 const swSrc = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
 const assetMatch = swSrc.match(/ASSETS\s*=\s*\[([\s\S]*?)\]/);
 const assets = assetMatch ? [...assetMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map(x => x[1]) : [];
