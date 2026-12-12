@@ -41,7 +41,7 @@ function PrinterModal({ store, editing, onClose }) {
     name: '', model: '', power: 200, value: 2000, lifespanYears: 3,
     paybackMonths: 24, hoursPerDay: 8, daysPerMonth: 22,
     maintenancePct: 10, maintPerHour: 0.3, failurePct: 12,
-    dutyCycle: 0.65, speedFactor: 1, moonkobraUrl: '', moonkobraApiKey: '',
+    dutyCycle: 0.65, speedFactor: 1, nozzleCost: 0, nozzleLifeKg: 0, moonkobraUrl: '', moonkobraApiKey: '',
   };
   const [f, setF] = useState(() => {
     if (!editing) return blank;
@@ -71,6 +71,8 @@ function PrinterModal({ store, editing, onClose }) {
       maintPerHour: maintH,
       failurePct: Math.max(0, Math.min(90, Number(f.failurePct) || 0)),
       speedFactor: Math.max(0.1, Number(f.speedFactor) || 1),
+      nozzleCost: Math.max(0, Number(f.nozzleCost) || 0),
+      nozzleLifeKg: Math.max(0, Number(f.nozzleLifeKg) || 0),
     };
     if (editing) store.updatePrinter(editing.id, clean);
     else store.addPrinter(clean);
@@ -92,6 +94,8 @@ function PrinterModal({ store, editing, onClose }) {
         <Field label="Manutenção / hora" hint="R$/h"><NumberInput value={f.maintPerHour} min={0} step={0.1} onChange={v => set({ maintPerHour: v })} affixLeft={store.curSymbol()} affix="/h" /></Field>
         <Field label={t('fail_pct')}><NumberInput value={f.failurePct} min={0} max={90} step={1} onChange={v => set({ failurePct: v })} affix="%" /></Field>
         <Field label="Fator de velocidade" hint="1.0 = padrão, 1.5 = 50% + rápida"><NumberInput value={f.speedFactor} min={0.1} step={0.1} onChange={v => set({ speedFactor: v })} affix="×" /></Field>
+        <Field label="Bico / hotend" hint="preço da troca"><NumberInput value={f.nozzleCost} min={0} step={5} onChange={v => set({ nozzleCost: v })} affixLeft={store.curSymbol()} /></Field>
+        <Field label="Vida útil do bico" hint="kg impressos até trocar · 0 = ignorar"><NumberInput value={f.nozzleLifeKg} min={0} step={1} onChange={v => set({ nozzleLifeKg: v })} affix="kg" /></Field>
       </div>
       {store.settings.moonkobra?.enabled && (
         <div className="grid grid-2" style={{ gap: 14, marginTop: 8 }}>

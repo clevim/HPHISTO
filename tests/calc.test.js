@@ -283,3 +283,61 @@ test('cupons aceitam desconto percentual (pct) e valor fixo (value)', () => {
   assert.equal(valRes.discounts.find(d => d.kind === 'coupon').value, 15);
   assert.equal(valRes.totalPrice, 85);
 });
+
+const BARE_PRINTER = { ...BASE_PRINTER, power: 0, value: 0, maintPerHour: 0 };
+
+test('modo margem: margem real = margem pedida mesmo com taxa de canal e imposto', () => {
+  const res = CALC.compute({
+    weightG: 100, // custo 10.00
+    timeHours: 0,
+    pricingMode: 'margin',
+    margin: 30,
+    channelId: 'shopee', // faixa baixa: 20% + R$4
+    taxId: 'mei', // 6%
+  }, BARE_PRINTER, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  // (10 + 4) / (1 - 0.20 - 0.06 - 0.30) = 14 / 0.44 = 31.818... -> 31.82
+  assert.equal(res.unitPrice, 31.82);
+  assert.ok(Math.abs(res.realMarginPct - 30) <= 0.05, `margem real ${res.realMarginPct}`);
+});
+
+test('modo margem: urgência sobe o preço e mantém a margem', () => {
+  const base = { weightG: 100, timeHours: 0, pricingMode: 'margin', margin: 25, channelId: 'pix' };
+  const normal = CALC.compute(base, BARE_PRINTER, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  const urg = CALC.compute({ ...base, urgent: true }, BARE_PRINTER, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  assert.ok(urg.unitPrice > normal.unitPrice);
+  assert.ok(urg.urgencyValue > 0);
+  assert.ok(Math.abs(urg.realMarginPct - (1 - 10 / urg.unitPrice) * 100) <= 0.05);
+});
+
+test('preço de equilíbrio zera o lucro e lucro por hora de máquina', () => {
+  const res = CALC.compute({
+    weightG: 100, timeHours: 2, quantity: 2, margin: 100, channelId: 'shopee', taxId: 'mei',
+  }, BARE_PRINTER, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  // custo 10/un -> equilíbrio (10 + 4) / (1 - 0.20 - 0.06) = 18.92
+  assert.equal(res.breakEvenUnit, 18.92);
+  // 2 h por peça x 2 peças = 4 h de máquina
+  assert.equal(res.profitPerMachineHour, Math.round(res.totalProfit / 4 * 100) / 100);
+  const noTime = CALC.compute({ weightG: 100, timeHours: 0, margin: 100 }, BARE_PRINTER, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  assert.equal(noTime.profitPerMachineHour, null);
+});
+
+test('pedido mínimo vale para o pedido inteiro e não conta o frete', () => {
+  const s = { ...BASE_SETTINGS, minOrderTotal: 50 };
+  const small = CALC.compute({ weightG: 100, timeHours: 0, quantity: 2, margin: 0, shipping: 15, channelId: 'pix' }, BARE_PRINTER, BASE_MAT, s, [BASE_MAT]);
+  assert.equal(small.minOrderApplied, true);
+  assert.equal(small.totalPrice, 65); // 50 de peças + 15 de frete
+  const big = CALC.compute({ weightG: 100, timeHours: 0, quantity: 10, margin: 0, channelId: 'pix' }, BARE_PRINTER, BASE_MAT, s, [BASE_MAT]);
+  assert.equal(big.minOrderApplied, false);
+  assert.equal(big.listTotal, 100);
+  const zero = CALC.compute({ weightG: 0, timeHours: 0 }, BARE_PRINTER, BASE_MAT, s, [BASE_MAT]);
+  assert.equal(zero.totalPrice, 0);
+});
+
+test('desgaste do bico por kg entra na manutenção (inclui purga)', () => {
+  const p = { ...BARE_PRINTER, nozzleCost: 50, nozzleLifeKg: 5 };
+  const res = CALC.compute({ weightG: 200, flushG: 50, timeHours: 0, margin: 0 }, p, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  // 0.25 kg / 5 kg * R$50 = R$2.50
+  assert.equal(res.breakdown.maintenance, 2.5);
+  const off = CALC.compute({ weightG: 200, flushG: 50, timeHours: 0, margin: 0, exclude: ['machine'] }, p, BASE_MAT, BASE_SETTINGS, [BASE_MAT]);
+  assert.equal(off.breakdown.maintenance, 0);
+});

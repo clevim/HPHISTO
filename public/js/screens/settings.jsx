@@ -499,6 +499,9 @@ function SettingsScreen() {
             <ReadoutField label="Preço mínimo unitário">
               <NumberInput value={s.minPrice} min={0} step={1} onChange={v => up({ minPrice: v })} affixLeft={store.curSymbol()} />
             </ReadoutField>
+            <ReadoutField label="Pedido mínimo (sem frete)">
+              <NumberInput value={s.minOrderTotal} min={0} step={5} onChange={v => up({ minOrderTotal: v })} affixLeft={store.curSymbol()} />
+            </ReadoutField>
             <ReadoutField label="Arredondamento">
               <Select value={s.rounding || 'none'} onChange={v => up({ rounding: v })}>
                 <option value="none">Exato (centavos)</option>
@@ -522,6 +525,11 @@ function SettingsScreen() {
             <button type="button" className={(s.pricingMode || 'markup') === 'markup' ? 'on' : ''} onClick={() => up({ pricingMode: 'markup' })}>Markup s/ custo</button>
             <button type="button" className={s.pricingMode === 'margin' ? 'on' : ''} onClick={() => up({ pricingMode: 'margin', defaultMargin: Math.min(85, Number(s.defaultMargin) || 40) })}>Margem s/ venda</button>
           </div>
+        </div>
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, padding: '2px 0 6px' }}>
+          {s.pricingMode === 'margin'
+            ? 'Margem s/ venda: o lucro é essa % do preço final, já descontadas taxa do canal e imposto. 30% de margem = R$ 30 de lucro a cada R$ 100 vendidos.'
+            : 'Markup s/ custo: o lucro líquido é essa % sobre o custo da peça. Taxas do canal e imposto são somados por cima.'}
         </div>
         <ReadoutField wide label="Cupons promocionais">
           <div className="stack" style={{ gap: 8 }}>

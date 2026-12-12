@@ -49,6 +49,7 @@ window.APP_DATA = (function () {
     cardFeePct: 0,             // taxa direta %
     finishingPct: 10,          // acabamento % s/ material (modo simples)
     minPrice: 0,               // preço mínimo unitário
+    minOrderTotal: 0,          // pedido mínimo (valor das peças, sem frete)
     rounding: 'none',          // 'none' | '90' | '1' | '5'
     urgencyPct: 30,            // adicional de urgência %
     includeFlush: true,        // incluir purga ACE

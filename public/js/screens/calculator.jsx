@@ -863,6 +863,26 @@ function CalculatorScreen({ initial, onNavigate }) {
                     <div className="se-rule" />
                     <div className="se-row se-total"><span>{t('unit_price')}</span><b className="mono">{store.money(result.unitPrice)}</b></div>
                   </div>
+                  <div className="price-insights">
+                    {result.breakEvenUnit > 0 && (
+                      <span className="pi-item" title="Menor preço por peça que ainda paga custo, taxas e imposto">
+                        <span className="pi-k">Equilíbrio</span>
+                        <b className="mono">{store.money(result.breakEvenUnit)}</b>
+                      </span>
+                    )}
+                    {result.profitPerMachineHour != null && (
+                      <span className="pi-item" title="Lucro do pedido dividido pelas horas de impressora que ele ocupa">
+                        <span className="pi-k">Lucro / h máquina</span>
+                        <b className="mono" style={{ color: result.profitPerMachineHour >= 0 ? 'var(--good)' : 'var(--danger)' }}>{store.money(result.profitPerMachineHour)}</b>
+                      </span>
+                    )}
+                    {result.minOrderApplied && (
+                      <span className="pi-item pi-warn" title="Ajuste o valor em Ajustes → Precificação">
+                        <span className="pi-k">Pedido mínimo aplicado</span>
+                        <b className="mono">{store.money(result.minOrderTotal)}</b>
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap" style={{ gap: 6 }}>
                     {(store.settings.pricingMode === 'margin' ? [20, 35, 50, 65, 80] : [50, 80, 100, 150, 200]).map(p => (
                       <button type="button" key={p} className={'tag' + (Number(input.margin) === p ? ' accent' : '')} style={{ cursor: 'pointer' }} onClick={() => set({ margin: p })}>{p}%</button>

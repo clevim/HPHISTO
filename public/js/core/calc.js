@@ -5,6 +5,8 @@
    - Multicor/AMS (tools[] + purga ACE + desperdício%)
    - Provisão real de falhas f/(1-f) sobre custo produtivo
    - Canais com 2 faixas (Pix, Cartão, Shopee, Mercado Livre) + impostos + arredondamento + cupons + totalOverride
+   - Modo margem exato: lucro = margem × preço DEPOIS de taxas e imposto
+   - Desgaste de bico por kg, pedido mínimo, preço de equilíbrio e lucro por hora de máquina
 */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -73,14 +75,18 @@
     };
   }
 
-  function grossUp(netUnit, ch, taxRate) {
+  // Preço que, depois de taxa do canal (% + fixo) e imposto, devolve netUnit.
+  // marginRate > 0 (modo margem): reserva também essa fração do preço como lucro,
+  // ou seja, preço = (custo + fixo) / (1 - %canal - %imposto - margem).
+  function grossUp(netUnit, ch, taxRate, marginRate) {
+    const mr = Math.max(0, Number(marginRate) || 0);
     const thr = num(ch && ch.threshold, 0, 0);
     const tries = thr > 0 ? [true, false] : [false];
     const candidates = [];
     for (const low of tries) {
       const pct = num(low ? (ch.pctLow ?? ch.pct_low) : (ch && ch.pct), 0, 0, 99) / 100;
       const fixed = num(low ? (ch.fixedLow ?? ch.fixed_low) : (ch && ch.fixed), 0, 0);
-      const den = 1 - pct - taxRate;
+      const den = 1 - pct - taxRate - mr;
       if (den <= 0.02) continue;
       const p = (netUnit + fixed) / den;
       if (thr <= 0 || (low && p < thr) || (!low && p >= thr)) {
@@ -213,6 +219,12 @@
       } else if (num(p.maintenancePct, 0, 0) > 0) {
         machineMaint = material_cost * num(p.maintenancePct, 0, 0) / 100;
       }
+
+      // Desgaste de bico/hotend proporcional ao filamento que passou por ele (inclui purga)
+      const nozzleLifeKg = num(p.nozzleLifeKg, 0, 0);
+      if (nozzleLifeKg > 0 && num(p.nozzleCost, 0, 0) > 0) {
+        machineMaint += ((weight + flushG) / 1000 / nozzleLifeKg) * num(p.nozzleCost, 0, 0);
+      }
     }
 
     const overhead = (num(s.monthlyOverhead, 0, 0) > 0 && num(s.overheadHoursMonth, 0, 0) > 0)
@@ -285,7 +297,6 @@
     const urgent = !!inp.urgent;
     const urgencyPct = num(s.urgencyPct, 30, 0, 500);
     const urgencyUnit = urgent ? targetNetUnit * (urgencyPct / 100) : 0;
-    const urgencyValue = urgencyUnit * qty;
     targetNetUnit += urgencyUnit;
 
     const shippingTotal = num(inp.shipping, 0, 0);
@@ -316,8 +327,26 @@
     const taxRate = num(tx ? tx.pct : inp.taxPct, 0, 0, 80) / 100;
 
     const feeOnShipping = !!(inp.feeOnShipping ?? ch.feeOnShipping ?? s.feeOnShipping);
-    const grossBaseUnit = feeOnShipping ? (targetNetUnit + shippingPerUnit) : targetNetUnit;
-    let unitList = grossUp(grossBaseUnit, ch, taxRate);
+    const shipInGross = feeOnShipping ? shippingPerUnit : 0;
+    let unitList;
+    let urgencyValue = urgencyUnit * qty;
+    // Modo margem exato: a margem é medida sobre o preço final, já descontadas taxas e imposto.
+    // Só cai no cálculo antigo quando taxas + imposto + margem não deixam espaço (>= ~95%).
+    const maxChPct = Math.max(num(ch && ch.pct, 0, 0, 99), num(ch && (ch.pctLow ?? ch.pct_low), 0, 0, 99)) / 100;
+    const marginRate = margin / 100;
+    const exactMargin = pricingMode === 'margin' && margin > 0 && (1 - maxChPct - taxRate - marginRate) > 0.05;
+    if (exactMargin) {
+      const urgCost = urgent ? unitCost * (urgencyPct / 100) : 0;
+      const plain = grossUp(unitCost + shipInGross, ch, taxRate, marginRate);
+      unitList = urgent ? grossUp(unitCost + urgCost + shipInGross, ch, taxRate, marginRate) : plain;
+      urgencyValue = (unitList - plain) * qty;
+    } else {
+      unitList = grossUp(targetNetUnit + shipInGross, ch, taxRate);
+    }
+    // Preço de equilíbrio: menor preço unitário que paga custo, taxas e imposto (lucro zero)
+    const breakEvenUnit = unitCost > 0
+      ? grossUp(unitCost + shipInGross, ch, taxRate) + (feeOnShipping ? 0 : shippingPerUnit)
+      : 0;
     const minPrice = num(inp.minPrice != null && inp.minPrice !== '' ? inp.minPrice : s.minPrice, 0, 0);
     const rounding = inp.rounding || s.rounding || 'none';
     if (unitCost > 0) {
@@ -329,6 +358,16 @@
     let listTotal = r2(unitList * qty);
     // Garante que frete sem gross-up não suma caso unitList tenha sido 0
     if (listTotal === 0 && shippingTotal > 0) listTotal = r2(shippingTotal);
+
+    // Pedido mínimo (valor das peças, sem frete): cobre o trabalho de abrir um pedido pequeno
+    const minOrderTotal = num(inp.minOrderTotal != null && inp.minOrderTotal !== '' ? inp.minOrderTotal : s.minOrderTotal, 0, 0);
+    const shipOutside = feeOnShipping ? 0 : shippingTotal;
+    let minOrderApplied = false;
+    if (unitCost > 0 && minOrderTotal > 0 && listTotal - shipOutside < minOrderTotal) {
+      listTotal = r2(roundPrice(minOrderTotal, rounding) + shipOutside);
+      unitList = listTotal / qty;
+      minOrderApplied = true;
+    }
 
     // Descontos na ordem: lote -> cupom -> manual
     const discounts = [];
@@ -394,6 +433,9 @@
     const unitProfit = r2(totalProfit / qty);
     const realMarginPct = totalPrice > 0 ? r2((totalProfit / totalPrice) * 100) : 0;
     const effectiveFeePct = r2(tier.pct * 100);
+    // Lucro por hora de máquina: compara peças rápidas x lentas com a mesma régua
+    const machineHours = hours * qty;
+    const profitPerMachineHour = machineHours > 0 ? r2(totalProfit / machineHours) : null;
 
     const breakdown = {
       material: r2(material_cost * qty),
@@ -431,6 +473,10 @@
       totalOverride: override > 0,
       unitProfit,
       totalProfit,
+      breakEvenUnit: r2(breakEvenUnit),
+      profitPerMachineHour,
+      minOrderTotal: r2(minOrderTotal),
+      minOrderApplied,
       margin,
       pricingMode,
       realMarginPct,

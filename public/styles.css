@@ -1389,6 +1389,12 @@ input[type="range"]::-moz-range-thumb {
 .se-rule { height: 1px; background: oklch(from var(--readout-ink) l c h / 0.18); margin: 5px 0; }
 .se-total > span { color: var(--readout-accent); font-weight: 600; }
 .se-total b { font-size: 17px; letter-spacing: -0.02em; }
+.price-insights { display: flex; flex-wrap: wrap; gap: 6px; }
+.price-insights:empty { display: none; }
+.pi-item { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
+.pi-k { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.pi-warn { border-color: oklch(from var(--accent) l c h / 0.5); }
+.pi-warn .pi-k { color: var(--accent); }
 
 /* alerta de estoque insuficiente */
 .stock-alert {

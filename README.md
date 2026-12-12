@@ -21,10 +21,13 @@ Os dados são salvos em um banco **SQLite local** (via Docker) e sincronizados a
 - **Calculadora de custos** (modo simples e detalhado) com cálculo ao vivo de:
   - Material, energia, depreciação, retorno do investimento, manutenção, provisão de falhas, acabamento
   - Mão de obra, modelagem, custos fixos rateados, consumíveis, embalagem e frete
-  - Margem de lucro ajustável + taxa de cartão/marketplace
+  - Markup sobre o custo **ou** margem sobre a venda. No modo margem, a % é o lucro real que sobra depois da taxa do canal e do imposto
+  - Canais de venda com faixas (Pix, cartão, Shopee, Mercado Livre), regimes tributários, cupons e descontos por lote
+  - **Preço de equilíbrio** (o mínimo sem prejuízo) e **lucro por hora de máquina**, para comparar peças rápidas e lentas
+  - **Pedido mínimo** por pedido e preço mínimo por peça
+- **Perfis de impressora** — potência, valor, vida útil, payback, % de falhas, manutenção e **desgaste do bico por kg impresso**
 - **3 formas de informar o filamento**: peso (g), comprimento (m) ou **leitura de G-code** (Cura, PrusaSlicer, OrcaSlicer, Bambu)
 - **Visualização da peça** na câmara de impressão, gerada a partir das camadas do G-code
-- **Perfis de impressora** — potência, valor, vida útil, payback, % de falhas e manutenção
 - **Gestão de filamentos** — marca, cor, densidade, diâmetro e **controle de estoque** por rolo com alerta de estoque baixo
 - **Catálogo de produtos** — salve peças recorrentes e orce em 1 clique
 - **Comparador lado a lado** — compare até 3 setups diferentes

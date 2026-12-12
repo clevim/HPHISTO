@@ -5,7 +5,7 @@
 const NUMERIC = [
   'energyTariff', 'energyDutyCycle', 'laborRate', 'prepMinutes', 'postMinutes',
   'defaultPackaging', 'monthlyOverhead', 'overheadHoursMonth', 'defaultMargin',
-  'cardFeePct', 'finishingPct', 'minPrice', 'urgencyPct', 'tierRetail',
+  'cardFeePct', 'finishingPct', 'minPrice', 'minOrderTotal', 'urgencyPct', 'tierRetail',
   'tierWholesale', 'tierReseller', 'pixDepositPct',
 ];
 const BOOLEAN = ['includeFlush', 'feeOnShipping', 'soundOn', 'forgeBar', 'publicEstimate', 'nfcEnabled'];
